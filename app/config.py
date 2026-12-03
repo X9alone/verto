@@ -131,6 +131,7 @@ if DEPLOY:
         "compute_type": (os.environ.get("VERTO_COMPUTE_TYPE") or "int8").strip() or "int8",
         "whisper_model": (os.environ.get("VERTO_WHISPER_MODEL") or "base").strip() or "base",
         "encoder": "x264",
+        "video_height": _env_int("VERTO_VIDEO_HEIGHT", 1280),  # 720×1280, fits 512 MB
         "use_llm": False,           # no local Ollama on a free host
         "cloud_enabled": False,
         "max_source_height": _env_int("VERTO_MAX_SOURCE_HEIGHT", 720),

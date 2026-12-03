@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
     VERTO_DEPLOY=1 \
     VERTO_HOST=0.0.0.0 \
-    PORT=7860 \
+    PORT=3000 \
     VERTO_DATA_DIR=/app/data \
     VERTO_CPU_THREADS=1 \
     VERTO_WHISPER_MODEL=base \
@@ -36,5 +36,5 @@ RUN mkdir -p /app/data/storage/work /app/data/storage/library /app/data/storage/
 USER user
 ENV HOME=/home/user
 
-EXPOSE 7860
+EXPOSE 3000
 CMD ["python", "-m", "app"]

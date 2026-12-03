@@ -591,6 +591,7 @@
           </div>
           <div class="switch-row">
             <label class="switch"><input type="checkbox" data-set="use_llm"><i></i><span>Использовать LLM для выбора лучших моментов</span></label>
+            <label class="switch"><input type="checkbox" data-set="auto_metadata"><i></i><span>AI пишет описание и теги к каждому клипу</span></label>
           </div>
           <div class="cloud-status" id="ollamaStatus">не проверено</div>
         </div>
@@ -614,6 +615,17 @@
       <input id="modalTitle" class="title-input" maxlength="120" aria-label="Заголовок клипа">
       <div class="meta-row" id="modalMeta"></div>
       <div class="modal-text" id="modalText"></div>
+      <details class="modal-yt-box" id="modalYtBox">
+        <summary>Описание и теги для YouTube</summary>
+        <label class="modal-label" for="modalDescription">Описание</label>
+        <textarea id="modalDescription" class="modal-textarea" rows="4" placeholder="ИИ напишет автоматически…"></textarea>
+        <label class="modal-label" for="modalTags">Теги через запятую</label>
+        <input id="modalTags" class="modal-tags" placeholder="shorts, стрим, …">
+        <div class="modal-yt-actions">
+          <button class="btn sm" id="modalRegen" type="button">Сгенерировать ИИ</button>
+          <button class="btn sm primary" id="modalSaveMeta" type="button">Сохранить</button>
+        </div>
+      </details>
       <div class="modal-actions">
         <a class="btn primary" id="modalDownload" download>Скачать</a>
         <button class="btn" id="modalCloud">В облако</button>

@@ -15,6 +15,7 @@ from .config import settings
 from .pipeline import cloud
 from .pipeline.download import download, is_url
 from .pipeline.analyze import audio_energy
+from .pipeline.metadata import generate_for_clip
 from .pipeline.render import make_thumb, render_clip
 from .pipeline.segment import plan_clips
 from .pipeline.transcribe import load_transcript, transcribe
@@ -197,15 +198,18 @@ class JobManager:
             ctx.log("Используем сохранённую расшифровку")
             ctx.set(1.0, "transcribe", "Расшифровка загружена")
         audio_file = work_dir / "audio.wav"
+
+        # ---- 3. audio energy ------------------------------------------
+        ctx.set(0.0, "analyze", "Анализ звука…")
+        # Reuse the WAV that speech recognition just wrote: no second decode
+        # of the whole source just to measure loudness.
+        energy = audio_energy(src_path, work_dir, ctx,
+                              audio_path=audio_file if audio_file.exists() else None)
         if audio_file.exists():
             try:
                 audio_file.unlink()
             except Exception:
                 pass
-
-        # ---- 3. audio energy ------------------------------------------
-        ctx.set(0.0, "analyze", "Анализ звука…")
-        energy = audio_energy(src_path, work_dir, ctx)
 
         # ---- 4. clip planning -----------------------------------------
         db.update_project(pid, status="analyzing")
@@ -281,6 +285,17 @@ class JobManager:
                                      "source": str(src_path)})
                 ctx.log(f"Клип {i+1}/{n} уже готов — пропускаем рендер")
                 ctx.set(i / n, "render", f"Клип {i+1}/{n} уже готов")
+                prev_meta = dict(prev.get("meta") or {})
+                if cfg.get("auto_metadata", True) and not prev_meta.get("yt_description"):
+                    try:
+                        gen = generate_for_clip(clip.get("text") or "", clip.get("title") or "",
+                                                cfg, project.get("title") or "", ctx)
+                        prev_meta["yt_description"] = gen["description"]
+                        prev_meta["yt_tags"] = gen["tags"]
+                        db.update_clip(prev["id"], meta=prev_meta)
+                        prev["meta"] = prev_meta
+                    except Exception as e:
+                        ctx.log(f"Авто-описание не создано: {e}")
                 if prev.get("cloud_status") != "uploaded":
                     upload_cloud(prev, Path(prev["path"]))
                 continue
@@ -301,6 +316,16 @@ class JobManager:
             thumb = out_path.with_suffix(".jpg")
             make_thumb(out_path, thumb, ctx)
 
+            clip_meta = {"reasons": clip.get("reasons") or [], "source": str(src_path)}
+            if cfg.get("auto_metadata", True):
+                try:
+                    gen = generate_for_clip(clip.get("text") or "", clip.get("title") or "",
+                                            cfg, project.get("title") or "", ctx)
+                    clip_meta["yt_description"] = gen["description"]
+                    clip_meta["yt_tags"] = gen["tags"]
+                except Exception as e:
+                    ctx.log(f"Авто-описание не создано: {e}")
+
             rec = db.create_clip(
                 project_id=pid, idx=i, start=clip["start"], end=clip["end"],
                 duration=clip.get("duration") or (clip["end"] - clip["start"]),
@@ -308,7 +333,7 @@ class JobManager:
                 score=clip.get("score") or 0.0, path=str(out_path),
                 thumb=str(thumb) if thumb.exists() else None,
                 size=out_path.stat().st_size if out_path.exists() else 0,
-                meta={"reasons": clip.get("reasons") or [], "source": str(src_path)},
+                meta=clip_meta,
             )
             kept.add(rec["id"])
             upload_cloud(rec, out_path)

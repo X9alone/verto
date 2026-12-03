@@ -101,6 +101,7 @@ DEFAULTS: dict = {
     "subtitle_anim": "pop",              # pop | bounce | fade | slide | karaoke | none
     # AI
     "use_llm": True,
+    "auto_metadata": True,       # AI writes YouTube description + tags per clip
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "qwen3.5:2b",
     # download

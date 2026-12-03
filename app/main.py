@@ -467,6 +467,7 @@ def api_clips(request: Request, project_id: str | None = None):
         for clip in clips:
             for key in ("path", "youtube_url", "youtube_id", "youtube_error", "cloud_url"):
                 clip.pop(key, None)
+            clip["meta"] = {}
     return {"clips": clips}
 
 
@@ -504,14 +505,68 @@ def api_download(cid: str, request: Request):
     return _range_response(p, request, "video/mp4", filename=name)
 
 
+def _clean_tags(raw) -> list[str]:
+    if isinstance(raw, str):
+        values = re.split(r"[,;\n]+", raw)
+    elif isinstance(raw, list):
+        values = raw
+    else:
+        values = []
+    tags: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        tag = re.sub(r"^#+", "", str(value or "").strip())
+        tag = re.sub(r"\s+", " ", tag)[:50]
+        key = tag.lower()
+        if tag and key not in seen:
+            seen.add(key)
+            tags.append(tag)
+    return tags[:30]
+
+
 @app.patch("/api/clips/{cid}")
 async def api_clip_update(cid: str, request: Request):
     body = await request.json()
+    clip = db.get_clip(cid)
+    if not clip:
+        raise HTTPException(404, "not found")
     fields = {}
     if "title" in body:
         fields["title"] = str(body["title"])[:120]
+    meta = dict(clip.get("meta") or {})
+    meta_changed = False
+    if "description" in body:
+        meta["yt_description"] = str(body["description"] or "")[:4900]
+        meta_changed = True
+    if "tags" in body:
+        meta["yt_tags"] = _clean_tags(body["tags"])
+        meta_changed = True
+    if meta_changed:
+        fields["meta"] = meta
     if fields:
         db.update_clip(cid, **fields)
+    return {"clip": _clip_public(db.get_clip(cid))}
+
+
+@app.post("/api/clips/{cid}/metadata")
+def api_clip_metadata(cid: str):
+    """Regenerate the YouTube description and tags for one clip."""
+    clip = db.get_clip(cid)
+    if not clip:
+        raise HTTPException(404, "not found")
+    project = db.get_project(clip.get("project_id") or "") or {}
+    from .pipeline.metadata import generate_for_clip
+
+    generated = generate_for_clip(
+        clip.get("text") or "",
+        clip.get("title") or "",
+        settings.all(),
+        project.get("title") or "",
+    )
+    meta = dict(clip.get("meta") or {})
+    meta["yt_description"] = generated["description"]
+    meta["yt_tags"] = generated["tags"]
+    db.update_clip(cid, meta=meta)
     return {"clip": _clip_public(db.get_clip(cid))}
 
 

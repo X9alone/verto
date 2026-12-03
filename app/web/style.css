@@ -2332,6 +2332,62 @@ input[type="range"] {
   white-space: pre-wrap;
 }
 
+.modal-yt-box {
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 12px;
+  background: #080a0f;
+}
+
+.modal-yt-box summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+  user-select: none;
+}
+
+.modal-yt-box[open] summary {
+  margin-bottom: 10px;
+}
+
+.modal-label {
+  display: block;
+  margin: 8px 0 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.modal-textarea,
+.modal-tags {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 9px;
+  background: #06070b;
+  color: var(--color-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.modal-textarea:focus,
+.modal-tags:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.modal-yt-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
 .modal-actions {
   display: flex;
   flex: 0 0 auto;

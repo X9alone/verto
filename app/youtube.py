@@ -251,12 +251,19 @@ def _clip_title(clip: dict) -> str:
 
 def _clip_description(clip: dict) -> str:
     parts: list[str] = []
-    text = re.sub(r"\s+", " ", str(clip.get("text") or "")).strip()
-    if text:
-        parts.append(text[:2600])
-    extra = str(settings.get("youtube_description") or "").strip()
-    if extra:
-        parts.append(extra)
+    meta = clip.get("meta") or {}
+    ai = str(meta.get("yt_description") or "").strip()
+    if ai:
+        # The AI text already has a call to action and hashtags; adding the
+        # generic template on top would repeat "#shorts" and look sloppy.
+        parts.append(ai[:2600])
+    else:
+        text = re.sub(r"\s+", " ", str(clip.get("text") or "")).strip()
+        if text:
+            parts.append(text[:2600])
+        extra = str(settings.get("youtube_description") or "").strip()
+        if extra:
+            parts.append(extra)
     project = db.get_project(clip.get("project_id") or "")
     if project and project.get("title"):
         parts.append("Источник: " + str(project["title"])[:160])
@@ -266,14 +273,25 @@ def _clip_description(clip: dict) -> str:
     return description[:4900]
 
 
-def _clip_tags() -> list[str]:
-    raw = str(settings.get("youtube_tags") or "")
+def _clip_tags(clip: dict) -> list[str]:
+    meta = clip.get("meta") or {}
+    values: list[str] = []
+    raw_meta = meta.get("yt_tags")
+    if isinstance(raw_meta, list):
+        values.extend(str(v) for v in raw_meta)
+    elif isinstance(raw_meta, str):
+        values.extend(re.split(r"[,;\n]+", raw_meta))
+    values.extend(re.split(r"[,;\n]+", str(settings.get("youtube_tags") or "")))
+
     tags: list[str] = []
-    for value in re.split(r"[,;\n]+", raw):
-        tag = value.strip().lstrip("#")
-        if tag and tag.lower() not in {t.lower() for t in tags}:
+    seen: set[str] = set()
+    for value in values:
+        tag = re.sub(r"^#+", "", str(value).strip())
+        key = tag.lower()
+        if tag and key not in seen:
+            seen.add(key)
             tags.append(tag)
-    if not any(t.lower() == "shorts" for t in tags):
+    if "shorts" not in {t.lower() for t in tags}:
         tags.insert(0, "shorts")
     trimmed: list[str] = []
     total = 0
@@ -290,7 +308,7 @@ def _video_body(clip: dict) -> dict:
         "snippet": {
             "title": _clip_title(clip),
             "description": _clip_description(clip),
-            "tags": _clip_tags(),
+            "tags": _clip_tags(clip),
             "categoryId": str(settings.get("youtube_category") or "24"),
         },
         "status": {

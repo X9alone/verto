@@ -146,6 +146,10 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
                 points = None
         vf = crop_filter(src_w, src_h, out_w, out_h, points, dur, mode=mode)
 
+    # Drop extra frames before the expensive per-pixel filters (unsharp, eq,
+    # subtitle rasterisation). The kept frames are identical, so the output is
+    # the same and 50/60 fps sources save a lot of CPU work.
+    vf += f",fps={fps}"
     if cfg.get("sharpen", True):
         vf += ",unsharp=5:5:0.55:5:5:0.0"
     if cfg.get("color_boost", True):
@@ -163,7 +167,7 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
     fonts = _escape_filter_path(FONTS_DIR)
     ass = _escape_filter_path(ass_path)
     vf += f",subtitles=filename='{ass}':fontsdir='{fonts}'"
-    vf += f",fps={fps},format=yuv420p"
+    vf += ",format=yuv420p"
 
     # 3) encode
     encoder = cfg.get("encoder", "auto")
@@ -179,7 +183,7 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
     cmd = [ffmpeg_path(), "-hide_banner", "-y", "-nostdin",
            "-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(src),
            "-map", "0:v:0", "-vf", vf, *vcodec,
-           "-r", str(fps), "-g", str(fps * 2), "-pix_fmt", "yuv420p"]
+           "-g", str(fps * 2), "-pix_fmt", "yuv420p"]
 
     if info.get("has_audio", True):
         af = "aresample=48000"

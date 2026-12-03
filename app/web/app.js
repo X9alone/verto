@@ -730,6 +730,40 @@
       <span>${clip.cloud_status === "uploaded" ? "☁ в облаке" : "на диске"}</span>
       ${ytMeta ? `<span>${ytMeta}</span>` : ""}`;
     $("#modalText").textContent = clip.text || "Нет текста";
+    const clipMeta = clip.meta || {};
+    $("#modalDescription").value = clipMeta.yt_description || "";
+    $("#modalTags").value = Array.isArray(clipMeta.yt_tags)
+      ? clipMeta.yt_tags.join(", ")
+      : (clipMeta.yt_tags || "");
+    $("#modalSaveMeta").onclick = async () => {
+      try {
+        await api(`/api/clips/${clip.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            description: $("#modalDescription").value,
+            tags: $("#modalTags").value,
+          }),
+        });
+        toast("Описание и теги сохранены", "ok");
+        refresh(true);
+      } catch (e) { toast("Не сохранилось: " + e.message, "err"); }
+    };
+    $("#modalRegen").onclick = async () => {
+      const btn = $("#modalRegen");
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/clips/${clip.id}/metadata`, { method: "POST" });
+        const m = (r.clip && r.clip.meta) || {};
+        $("#modalDescription").value = m.yt_description || "";
+        $("#modalTags").value = Array.isArray(m.yt_tags) ? m.yt_tags.join(", ") : "";
+        toast("ИИ обновил описание и теги", "ok");
+        refresh(true);
+      } catch (e) {
+        toast("ИИ: " + e.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    };
     const ytBtn = $("#modalYoutube");
     if (clip.youtube_status === "uploaded" && clip.youtube_url) {
       ytBtn.textContent = "Открыть на YouTube";

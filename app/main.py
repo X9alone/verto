@@ -31,6 +31,8 @@ from .pipeline.utils import CREATE_NO_WINDOW, media_info
 init_env()
 db.init()
 
+BUILD = "2026-12-04-render-1"
+
 app = FastAPI(title="Verto", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
@@ -827,7 +829,7 @@ def api_trends_cancel():
 
 @app.get("/api/health")
 def api_health():
-    return {"ok": True, "time": time.time()}
+    return {"ok": True, "time": time.time(), "build": BUILD}
 
 
 @app.on_event("startup")

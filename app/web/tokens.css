@@ -1,0 +1,59 @@
+/* Verto design tokens · dark studio, acid-lime signal, violet haze */
+:root {
+  color-scheme: dark;
+
+  /* space */
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+
+  /* type scale */
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 2rem; --text-section: 1rem; --text-title: 0.95rem; --text-lead: 0.95rem;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+
+  /* layout */
+  --container: 1440px; --gutter: 48px; --gap-columns: 24px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-modal: 400; --z-toast: 500;
+
+  /* colour */
+  --color-error: #ff6b74; --color-success: #5fe3a1; --color-live: #5fe3a1;
+  --color-paper: #07080c;
+  --color-paper-2: #0b0d13;
+  --color-paper-3: #10131a;
+  --color-surface: rgba(255, 255, 255, 0.035);
+  --color-surface-2: rgba(255, 255, 255, 0.06);
+  --color-ink: #f3f5f9;
+  --color-ink-2: #c9d0dc;
+  --color-muted: #8a93a4;
+  --color-rule: rgba(255, 255, 255, 0.08);
+  --color-rule-2: rgba(255, 255, 255, 0.16);
+  --color-accent: #c9f45a;
+  --color-accent-2: #8f7dff;
+  --color-accent-3: #6ff0d0;
+  --color-accent-ink: #0a0c06;
+  --color-focus: #c9f45a;
+  --color-haze-violet: rgba(143, 125, 255, 0.18);
+  --color-haze-lime: rgba(201, 244, 90, 0.10);
+
+  /* shape */
+  --radius-card: 18px;
+  --radius-input: 12px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --shadow-card: 0 28px 70px -30px rgba(0, 0, 0, 0.85);
+  --shadow-accent: 0 10px 34px -12px rgba(201, 244, 90, 0.5);
+
+  /* type families */
+  --font-display: "Golos Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Golos Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --tracking-display: -0.035em;
+  --display-weight: 800;
+
+  /* subtitle preview swatches — these mirror the rendered video, not the UI chrome */
+  --pv-ink: #ffffff; --pv-shadow: rgba(8, 8, 12, 0.92);
+  --pv-yellow: #ffd84d; --pv-pink: #ff5cc8;
+  --pv-box: rgba(8, 9, 14, 0.74);
+}

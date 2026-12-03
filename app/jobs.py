@@ -1,0 +1,339 @@
+"""Background job worker that runs the full pipeline."""
+from __future__ import annotations
+
+import json
+import queue
+import re
+import shutil
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from . import db
+from .config import settings
+from .pipeline import cloud
+from .pipeline.download import download, is_url
+from .pipeline.analyze import audio_energy
+from .pipeline.render import make_thumb, render_clip
+from .pipeline.segment import plan_clips
+from .pipeline.transcribe import load_transcript, transcribe
+from .pipeline.utils import Canceled, JobContext, media_info, safe_filename
+
+
+class JobManager:
+    def __init__(self):
+        self.q: queue.Queue[str] = queue.Queue()
+        self.cancel_events: dict[str, threading.Event] = {}
+        self.current: str | None = None
+        self.thread = threading.Thread(target=self._loop, name="pipeline-worker", daemon=True)
+
+    def start(self):
+        db.recover_jobs()
+        for job in db.list_jobs(200):
+            if job["status"] == "queued":
+                self.q.put(job["id"])
+        self.thread.start()
+
+    def enqueue(self, job_id: str):
+        self.cancel_events[job_id] = threading.Event()
+        self.q.put(job_id)
+
+    def cancel(self, job_id: str):
+        ev = self.cancel_events.get(job_id)
+        if ev:
+            ev.set()
+        job = db.get_job(job_id)
+        if not job:
+            return
+        if job["status"] == "queued":
+            db.update_job(job_id, status="canceled", finished_at=time.time(), message="Отменено")
+        elif job["status"] == "running":
+            # instant feedback: the worker finalizes the status once the
+            # running subprocess is actually killed
+            db.update_job(job_id, stage="cancel", message="Отмена…")
+
+    def resume(self, job_id: str, params: dict):
+        """Re-run an existing job in place, reusing its downloaded source,
+        transcript and audio analysis instead of starting a new request."""
+        if self.current == job_id:
+            return
+        self.cancel_events[job_id] = threading.Event()
+        db.update_job(job_id, status="queued", progress=0.0, stage="queued",
+                      message="В очереди", error=None, started_at=None,
+                      finished_at=None, params=params)
+        self.q.put(job_id)
+
+    def discard(self, job_id: str):
+        """Remove a job from the queue and the database; abort it if running."""
+        ev = self.cancel_events.pop(job_id, None)
+        if ev:
+            ev.set()
+        db.delete_job(job_id)
+
+    # ------------------------------------------------------------------
+    def _loop(self):
+        while True:
+            job_id = self.q.get()
+            try:
+                self._process(job_id)
+            except Exception as e:
+                print("worker error:", e, flush=True)
+                traceback.print_exc()
+            finally:
+                self.q.task_done()
+
+    # ------------------------------------------------------------------
+    def _process(self, job_id: str):
+        job = db.get_job(job_id)
+        if not job:
+            self.cancel_events.pop(job_id, None)
+            return
+        if job["status"] != "queued":
+            return
+        project = db.get_project(job["project_id"])
+        if not project:
+            db.update_job(job_id, status="failed", error="Проект не найден", finished_at=time.time())
+            return
+
+        params = job.get("params") or {}
+        cfg = settings.all()
+        cfg.update({k: v for k, v in params.items() if v is not None})
+
+        work_dir = settings.work_dir / project["id"]
+        work_dir.mkdir(parents=True, exist_ok=True)
+        log_path = work_dir / "job.log"
+        cancel = self.cancel_events.setdefault(job_id, threading.Event())
+        self.current = job_id
+
+        db.update_job(job_id, status="running", started_at=time.time(), progress=0.0,
+                      stage="start", message="Запуск", log_path=str(log_path))
+
+        last_write = [0.0]
+
+        def updater(progress: float, stage: str, message: str):
+            now = time.time()
+            if now - last_write[0] >= 0.6 or progress >= 1.0:
+                last_write[0] = now
+                db.update_job(job_id, progress=round(progress, 4), stage=stage, message=message)
+
+        ctx = JobContext(job_id, log_path, cancel, updater)
+        try:
+            self._run(ctx, job, project, cfg, work_dir)
+            db.update_job(job_id, status="done", progress=1.0, stage="done",
+                          message="Готово", finished_at=time.time())
+            db.update_project(project["id"], status="done")
+        except Canceled:
+            ctx.log("Задача отменена пользователем")
+            db.update_job(job_id, status="canceled", finished_at=time.time(), message="Отменено")
+            db.update_project(project["id"], status="canceled")
+        except Exception as e:
+            msg = str(e)
+            ctx.log("ОШИБКА: " + msg)
+            ctx.log(traceback.format_exc())
+            db.update_job(job_id, status="failed", error=msg[-2000:], finished_at=time.time(),
+                          message="Ошибка: " + msg.splitlines()[0][:200])
+            db.update_project(project["id"], status="failed")
+        finally:
+            self.current = None
+            # only drop our own event: a resume may have installed a fresh one
+            if self.cancel_events.get(job_id) is cancel:
+                self.cancel_events.pop(job_id, None)
+
+    # ------------------------------------------------------------------
+    def _run(self, ctx: JobContext, job: dict, project: dict, cfg: dict, work_dir: Path):
+        pid = project["id"]
+        kind = project["source_kind"]
+        source = project["source"]
+        params = job.get("params") or {}
+        reuse = bool(params.get("reuse"))
+        resume = bool(params.get("resume"))
+
+        # ---- 1. source -------------------------------------------------
+        ctx.set(0.0, "download", "Подготовка источника…")
+        src_path: Path | None = None
+        meta: dict = {}
+        existing = sorted(work_dir.glob("source.*"), key=lambda p: p.stat().st_size, reverse=True)
+        existing = [p for p in existing if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")]
+        if reuse and existing:
+            src_path = existing[0]
+            ctx.log(f"Используем уже скачанный файл: {src_path.name}")
+            ctx.set(1.0, "download", "Источник готов")
+        elif kind == "url":
+            db.update_project(pid, status="downloading")
+            src_path, meta = download(
+                source, work_dir, ctx,
+                max_height=int(cfg.get("max_source_height", 1080)),
+                cookies_from_browser=cfg.get("cookies_from_browser") or "",
+                cookies_file=cfg.get("cookies_file") or "",
+            )
+            db.update_project(pid, title=meta.get("title") or project.get("title") or "",
+                              duration=float(meta.get("duration") or 0), meta=meta)
+        else:
+            src_path = Path(source)
+            if not src_path.exists():
+                raise RuntimeError(f"Файл не найден: {source}")
+            try:
+                meta = media_info(src_path)
+            except Exception:
+                meta = {}
+            ctx.set(1.0, "download", "Файл готов")
+
+        info = media_info(src_path)
+        duration = float(info.get("duration") or meta.get("duration") or 0)
+        ctx.log(f"Источник: {src_path.name} · {info.get('width')}x{info.get('height')} · {duration/60:.1f} мин")
+        if duration <= 1:
+            raise RuntimeError("Не удалось определить длительность видео")
+
+        # ---- 2. transcription -----------------------------------------
+        ctx.set(0.0, "transcribe", "Распознавание речи…")
+        transcript = load_transcript(work_dir) if reuse else None
+        if transcript is None:
+            db.update_project(pid, status="transcribing")
+            transcript = transcribe(src_path, work_dir, ctx, language=cfg.get("language", "auto"),
+                                    model_name=cfg.get("whisper_model"), duration=duration)
+            db.update_project(pid, language=transcript.get("language"), duration=transcript.get("duration") or duration)
+        else:
+            ctx.log("Используем сохранённую расшифровку")
+            ctx.set(1.0, "transcribe", "Расшифровка загружена")
+        audio_file = work_dir / "audio.wav"
+        if audio_file.exists():
+            try:
+                audio_file.unlink()
+            except Exception:
+                pass
+
+        # ---- 3. audio energy ------------------------------------------
+        ctx.set(0.0, "analyze", "Анализ звука…")
+        energy = audio_energy(src_path, work_dir, ctx)
+
+        # ---- 4. clip planning -----------------------------------------
+        db.update_project(pid, status="analyzing")
+        ctx.set(0.0, "segment", "Подбор фрагментов…")
+        plan_path = work_dir / "plan.json"
+        plan = None
+        # a resumed job must pick up the exact same plan, not re-rank with the LLM
+        if resume and plan_path.exists():
+            try:
+                plan = json.loads(plan_path.read_text(encoding="utf-8"))
+                ctx.log("Используем сохранённый план фрагментов")
+            except Exception:
+                plan = None
+        if not plan:
+            plan = plan_clips(transcript, energy, ctx, cfg)
+            try:
+                plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+        if not plan:
+            raise RuntimeError("Не удалось подобрать фрагменты (слишком мало речи)")
+        ctx.set(1.0, "segment", f"Подобрано {len(plan)} фрагментов")
+
+        # ---- 5. render -------------------------------------------------
+        db.update_project(pid, status="rendering")
+        title_slug = safe_filename(project.get("title") or meta.get("title") or "stream", 40)
+        project_dir = settings.library_dir / f"{title_slug}_{pid[-4:]}"
+        project_dir.mkdir(parents=True, exist_ok=True)
+        db.update_project(pid, meta={**(project.get("meta") or {}), **meta, "library_dir": str(project_dir)})
+
+        previous = db.list_clips(pid)
+        if not resume:
+            # a fresh run / rebuild starts from a clean library folder
+            for old in previous:
+                try:
+                    Path(old["path"]).unlink(missing_ok=True)
+                    if old.get("thumb"):
+                        Path(old["thumb"]).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                db.delete_clip(old["id"])
+            previous = []
+
+        # resume keeps clips that were already rendered for the same window
+        by_window = {
+            (round(float(c["start"]), 1), round(float(c["end"]), 1)): c
+            for c in previous
+        }
+        kept: set[str] = set()
+
+        def upload_cloud(rec: dict, path: Path) -> None:
+            if not (cfg.get("cloud_enabled") and cfg.get("cloud_remote")):
+                return
+            ok, info_msg = cloud.upload(path, cfg["cloud_remote"], cfg.get("cloud_path") or "ShortsForge",
+                                        ctx, delete_after=bool(cfg.get("cloud_delete_local")))
+            if ok:
+                url = cloud.public_link(cfg["cloud_remote"], cfg.get("cloud_path") or "ShortsForge", path.name)
+                db.update_clip(rec["id"], cloud_status="uploaded", cloud_url=url)
+            else:
+                db.update_clip(rec["id"], cloud_status="error")
+                ctx.log(f"Облако: ошибка загрузки — {info_msg}")
+
+        n = len(plan)
+        for i, clip in enumerate(plan):
+            ctx.check_cancel()
+            key = (round(float(clip["start"]), 1), round(float(clip["end"]), 1))
+            prev = by_window.get(key) if resume else None
+            if prev and prev.get("path") and Path(prev["path"]).exists():
+                kept.add(prev["id"])
+                db.update_clip(prev["id"], idx=i, title=clip.get("title") or prev.get("title"),
+                               text=clip.get("text") or "", score=clip.get("score") or 0.0,
+                               meta={"reasons": clip.get("reasons") or [],
+                                     "source": str(src_path)})
+                ctx.log(f"Клип {i+1}/{n} уже готов — пропускаем рендер")
+                ctx.set(i / n, "render", f"Клип {i+1}/{n} уже готов")
+                if prev.get("cloud_status") != "uploaded":
+                    upload_cloud(prev, Path(prev["path"]))
+                continue
+
+            ctx.set(i / n, "render", f"Рендер {i+1}/{n}: {clip.get('title','')[:50]}")
+            name = f"{i+1:02d}_{safe_filename(clip.get('title') or 'clip', 40)}"
+            out_path = project_dir / (name + ".mp4")
+            suffix = 1
+            while out_path.exists():
+                out_path = project_dir / f"{name}_{suffix}.mp4"
+                suffix += 1
+
+            def clip_progress(frac: float, i=i, n=n):
+                ctx.set((i + frac) / n, "render", f"Рендер {i+1}/{n} · {frac*100:.0f}%")
+
+            render_clip(src_path, clip, work_dir, out_path, cfg, transcript, ctx,
+                        progress_cb=clip_progress, src_info=info)
+            thumb = out_path.with_suffix(".jpg")
+            make_thumb(out_path, thumb, ctx)
+
+            rec = db.create_clip(
+                project_id=pid, idx=i, start=clip["start"], end=clip["end"],
+                duration=clip.get("duration") or (clip["end"] - clip["start"]),
+                title=clip.get("title") or f"Фрагмент {i+1}", text=clip.get("text") or "",
+                score=clip.get("score") or 0.0, path=str(out_path),
+                thumb=str(thumb) if thumb.exists() else None,
+                size=out_path.stat().st_size if out_path.exists() else 0,
+                meta={"reasons": clip.get("reasons") or [], "source": str(src_path)},
+            )
+            kept.add(rec["id"])
+            upload_cloud(rec, out_path)
+
+        # drop leftover clips from a previous attempt that are not in this plan
+        for old in previous:
+            if old["id"] in kept:
+                continue
+            try:
+                Path(old["path"]).unlink(missing_ok=True)
+                if old.get("thumb"):
+                    Path(old["thumb"]).unlink(missing_ok=True)
+            except Exception:
+                pass
+            db.delete_clip(old["id"])
+
+        # ---- 6. cleanup ------------------------------------------------
+        ctx.set(0.0, "finalize", "Завершение…")
+        if cfg.get("delete_source", True) and kind == "url" and src_path:
+            try:
+                src_path.unlink(missing_ok=True)
+                ctx.log("Исходное видео удалено с диска (оно осталось в облаке/на YouTube)")
+            except Exception as e:
+                ctx.log(f"Не удалось удалить исходник: {e}")
+        ctx.set(1.0, "finalize", "Готово")
+
+
+manager = JobManager()

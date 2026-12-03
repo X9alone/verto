@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+data/
+scratch/
+deploy/
+*.db
+*.db-wal
+*.db-shm
+.venv/

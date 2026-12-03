@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07080c">
+<meta name="description" content="Verto режет длинный стрим на вертикальные клипы с точными субтитрами и умным кадрированием по лицам. Локально, на вашей видеокарте.">
+<title>Verto — стримы в вертикальные клипы</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='6' y1='6' x2='58' y2='58' gradientUnits='userSpaceOnUse'><stop stop-color='%23eaffa0'/><stop offset='.45' stop-color='%23c9f45a'/><stop offset='1' stop-color='%236ff0d0'/></linearGradient><radialGradient id='h' cx='.5' cy='.15' r='.85'><stop stop-color='%238f7dff' stop-opacity='.55'/><stop offset='1' stop-color='%238f7dff' stop-opacity='0'/></radialGradient></defs><rect width='64' height='64' rx='16' fill='%2307080c'/><rect width='64' height='64' rx='16' fill='url(%23h)'/><rect x='1' y='1' width='62' height='62' rx='15' fill='none' stroke='%23ffffff' stroke-opacity='.1'/><rect x='18' y='11' width='28' height='42' rx='10' fill='url(%23g)'/><path d='M28 24l10 8-10 8z' fill='%2307080c'/></svg>">
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <span class="bg-aurora a"></span>
+  <span class="bg-aurora b"></span>
+  <span class="bg-grid"></span>
+  <span class="bg-noise"></span>
+</div>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.2" y="2.6" width="11.6" height="18.8" rx="3.6"/><path d="M10.3 9.1l4.7 2.9-4.7 2.9z"/></svg></div>
+      <div class="brand-text"><b>verto<em>.</em></b><span>stream → shorts</span></div>
+    </div>
+    <nav class="nav" aria-label="Разделы">
+      <button class="nav-item active" data-page="new">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.7 4.6 4.6 1.7-4.6 1.7L12 15.8l-1.7-4.6L5.7 9.5l4.6-1.7z"/><path d="M18.4 14.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z"/></svg><span>Новый проект</span>
+      </button>
+      <button class="nav-item" data-page="jobs">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l8.2 4.3-8.2 4.3-8.2-4.3z"/><path d="M3.8 12l8.2 4.3 8.2-4.3"/><path d="M3.8 16.4l8.2 4.3 8.2-4.3"/></svg><span>Очередь</span>
+        <em id="jobsBadge" class="badge hidden">0</em>
+      </button>
+      <button class="nav-item" data-page="lib">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.6" y="3.6" width="7" height="7" rx="2"/><rect x="13.4" y="3.6" width="7" height="7" rx="2"/><rect x="3.6" y="13.4" width="7" height="7" rx="2"/><rect x="13.4" y="13.4" width="7" height="7" rx="2"/></svg><span>Библиотека</span>
+        <em id="clipsBadge" class="badge hidden">0</em>
+      </button>
+      <button class="nav-item" data-page="trends">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5l5-5 3.2 3.2L20 7.4"/><path d="M15.4 7.4H20v4.6"/></svg><span>AI-тренды</span>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.5M17.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="15" cy="7" r="2.4"/><circle cx="9.5" cy="17" r="2.4"/></svg><span>Настройки</span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="chip" id="gpuChip" title="GPU"><i class="dot"></i><span>GPU…</span></div>
+      <div class="chip" id="cloudChip" title="Облако"><i class="dot"></i><span>Облако…</span></div>
+      <div class="chip subtle" id="diskChip"><span>диск…</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="page-title">
+        <h1 id="pageTitle">Новый проект</h1>
+        <p id="pageSub">Ссылка на стрим, и через пару минут готовые Shorts</p>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost" id="refreshBtn" title="Обновить" aria-label="Обновить">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="outline"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.2V10h-5.8"/></svg>
+        </button>
+        <button class="btn" id="openFolderBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="outline"><path d="M3.5 7.6a2 2 0 0 1 2-2h4.1l2 2.4H18.5a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>Папка</button>
+      </div>
+    </header>
+
+    <!-- ============ NEW PROJECT ============ -->
+    <section class="page" id="page-new">
+      <div class="stage">
+        <div class="stage-art" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="stage-copy">
+          <p class="eyebrow"><span class="pulse"></span>stream → shorts</p>
+          <h2 class="stage-head"><span class="verb">нарезать</span> стрим на <span class="grad">shorts</span></h2>
+          <p>Вставь ссылку на YouTube. Приложение скачает видео, распознает речь, найдёт осмысленные моменты от 20 до 30 секунд, добавит анимированные субтитры, кадрирует под 9:16 и сохранит в облако.</p>
+        </div>
+        <div class="url-row">
+          <div class="input-wrap">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.4 13.6a4.3 4.3 0 0 0 6.1 0l2-2a4.3 4.3 0 0 0-6.1-6.1l-1.1 1.1"/><path d="M13.6 10.4a4.3 4.3 0 0 0-6.1 0l-2 2a4.3 4.3 0 0 0 6.1 6.1l1.1-1.1"/></svg>
+            <input id="urlInput" type="text" placeholder="https://www.youtube.com/watch?v=… или ссылка на стрим">
+          </div>
+          <button class="btn primary" id="startBtn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 5.4a1.1 1.1 0 0 1 1.66-.94l8.4 6.06a1.1 1.1 0 0 1 0 1.8l-8.4 6.06a1.1 1.1 0 0 1-1.66-.94z"/></svg> Нарезать
+          </button>
+        </div>
+        <div class="drop" id="dropZone">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5m0 0L7.6 8.9M12 4.5l4.4 4.4"/><path d="M4.5 15.5v2.2a2.3 2.3 0 0 0 2.3 2.3h10.4a2.3 2.3 0 0 0 2.3-2.3v-2.2"/></svg>
+          <span>или перетащи видеофайл сюда <em>(mp4, mkv, mov, webm)</em></span>
+        </div>
+        <input type="file" id="fileInput" accept="video/*" hidden>
+        <div class="upload-progress hidden" id="uploadProgress"><div class="bar"><i></i></div><span>Загрузка…</span></div>
+        <div class="stage-meta"><span>локальный рендер</span><span>1080×1920</span><span>без водяных знаков</span></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.5M17.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="15" cy="7" r="2.4"/><circle cx="9.5" cy="17" r="2.4"/></svg></span><h3>Параметры нарезки</h3><span class="hint">можно менять для каждого проекта</span></div>
+          <div class="form-grid">
+            <label>Количество клипов
+              <select id="optCount">
+                <option value="0">Авто (по длине видео)</option>
+                <option value="3">3 клипа</option>
+                <option value="5">5 клипов</option>
+                <option value="10">10 клипов</option>
+                <option value="20">20 клипов</option>
+                <option value="30">30 клипов</option>
+                <option value="50">50 клипов</option>
+              </select>
+            </label>
+            <label>Длина фрагмента
+              <select id="optLength">
+                <option value="15,25,20">15-25 сек</option>
+                <option value="18,32,24" selected>18-32 сек (рекомендуется)</option>
+                <option value="20,30,25">20-30 сек</option>
+                <option value="25,40,32">25-40 сек</option>
+                <option value="30,60,45">30-60 сек</option>
+              </select>
+            </label>
+            <label>Качество
+              <select id="optQuality">
+                <option value="1920">1080×1920 (Full HD)</option>
+                <option value="1280">720×1280 (быстрее)</option>
+              </select>
+            </label>
+            <label>Кадрирование
+              <select id="optCrop">
+                <option value="smart">Умное (по лицам)</option>
+                <option value="center">По центру</option>
+                <option value="blur">Размытый фон</option>
+                <option value="fit">Полный кадр (без обрезки)</option>
+              </select>
+            </label>
+            <label>Язык речи
+              <select id="optLang">
+                <option value="auto">Определить автоматически</option>
+                <option value="ru">Русский</option>
+                <option value="en">Английский</option>
+                <option value="uk">Украинский</option>
+                <option value="kk">Казахский</option>
+                <option value="de">Немецкий</option>
+                <option value="es">Испанский</option>
+              </select>
+            </label>
+            <label>Модель распознавания
+              <select id="optModel">
+                <option value="large-v3-turbo">large-v3-turbo (быстро и точно)</option>
+                <option value="large-v3">large-v3 (максимум точности)</option>
+                <option value="medium">medium (легче)</option>
+                <option value="small">small (слабое железо)</option>
+                <option value="base">base (512 МБ RAM)</option>
+                <option value="tiny">tiny (минимум памяти)</option>
+              </select>
+            </label>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="optLLM" checked><i></i><span>AI-ранжирование моментов (Ollama)</span></label>
+            <label class="switch"><input type="checkbox" id="optHook" checked><i></i><span>Заголовок-хук вверху</span></label>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M7 10h6M7 14h10"/></svg></span><h3>Стиль субтитров</h3><span class="hint">слова подсвечиваются в такт речи</span></div>
+          <div class="style-list" id="styleCards">
+            <button class="style-card active" data-style="bold_white">
+              <span class="mini">ЭТО <b>РАБОТАЕТ</b></span><em>Bold White</em>
+            </button>
+            <button class="style-card" data-style="neon">
+              <span class="mini neon">ЭТО <b>РАБОТАЕТ</b></span><em>Neon</em>
+            </button>
+            <button class="style-card" data-style="box">
+              <span class="mini box">ЭТО <b>РАБОТАЕТ</b></span><em>Box</em>
+            </button>
+            <button class="style-card" data-style="minimal">
+              <span class="mini minimal">ЭТО <b>РАБОТАЕТ</b></span><em>Minimal</em>
+            </button>
+          </div>
+          <div class="preview-box" id="subPreview">
+            <div class="pv-word">вот</div><div class="pv-word active">главный</div><div class="pv-word">секрет</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="well compose-well">
+        <div class="card-head">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><rect x="13" y="13" width="6" height="6" rx="1.6"/><path d="M3.5 12h17"/></svg></span>
+          <h3>Композиция кадра</h3>
+          <span class="hint">вебка стримера + игра, как в референсе</span>
+        </div>
+        <div class="compose-grid">
+          <div class="compose-left">
+            <div class="fc-modes" id="fcModes">
+              <button class="fc-mode active" data-fc="auto"><b>Авто</b><span>найти вебку</span></button>
+              <button class="fc-mode" data-fc="pip"><b>В углу</b><span>игра на весь кадр</span></button>
+              <button class="fc-mode" data-fc="split"><b>Сплит</b><span>лицо сверху</span></button>
+              <button class="fc-mode" data-fc="off"><b>Выкл</b><span>обычное кадрирование</span></button>
+            </div>
+            <div class="fc-controls">
+              <div class="fc-corner-row">
+                <span>Угол вебки</span>
+                <div class="seg" id="fcCorner">
+                  <button data-corner="tl" title="Слева сверху">↖</button>
+                  <button data-corner="tr" title="Справа сверху">↗</button>
+                  <button data-corner="bl" title="Слева снизу">↙</button>
+                  <button data-corner="br" class="active" title="Справа снизу">↘</button>
+                </div>
+              </div>
+              <label class="range-row" id="fcSizeRow">Размер вебки
+                <input type="range" id="optFcSize" min="18" max="48" step="2" value="32">
+                <b id="fcSizeVal">32%</b>
+              </label>
+              <label class="range-row" id="fcSplitRow">Высота лица
+                <input type="range" id="optFcSplit" min="35" max="70" step="1" value="55">
+                <b id="fcSplitVal">55%</b>
+              </label>
+            </div>
+          </div>
+          <div class="fc-preview-wrap">
+            <div class="fc-preview" id="fcPreview">
+              <div class="fc-game"><span>игра</span></div>
+              <div class="fc-face"><span>лицо</span></div>
+            </div>
+            <span class="fc-hint" id="fcHint">вебка найдётся автоматически</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="well font-well">
+        <div class="card-head">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5.5-14h1L16 19"/><path d="M6.4 14.2h7.2"/><path d="M18.5 10.5v8.5"/><path d="M16 13h5"/></svg></span>
+          <h3>Шрифт и эффекты</h3>
+          <span class="hint">цвета, обводка, подложка и анимация</span>
+        </div>
+        <div class="font-grid">
+          <div class="font-controls">
+            <div class="form-grid">
+              <label>Шрифт
+                <select id="optFontFamily">
+                  <option value="montserrat">Montserrat</option>
+                  <option value="impact">Impact</option>
+                  <option value="arial_black">Arial Black</option>
+                  <option value="segoe">Segoe UI</option>
+                  <option value="bahnschrift">Bahnschrift</option>
+                  <option value="trebuchet">Trebuchet MS</option>
+                  <option value="verdana">Verdana</option>
+                  <option value="georgia">Georgia</option>
+                  <option value="comic">Comic Sans MS</option>
+                </select>
+              </label>
+              <label>Насыщенность
+                <select id="optFontWeight">
+                  <option value="black">Black</option>
+                  <option value="extrabold">ExtraBold</option>
+                  <option value="semibold">SemiBold</option>
+                  <option value="bold">Bold</option>
+                  <option value="regular">Regular</option>
+                </select>
+              </label>
+              <label>Анимация слов
+                <select id="optAnim">
+                  <option value="pop">Поп</option>
+                  <option value="bounce">Пружина</option>
+                  <option value="fade">Проявление</option>
+                  <option value="slide">Мягкое появление</option>
+                  <option value="karaoke">Караоке</option>
+                  <option value="none">Без анимации</option>
+                </select>
+              </label>
+              <label>Максимум слов
+                <span class="range-inline"><input type="range" id="optMaxWords" min="2" max="9" step="1" value="5"><b id="maxWordsVal">5</b></span>
+              </label>
+            </div>
+
+            <div class="range-grid">
+              <label class="range-row">Размер
+                <input type="range" id="optFontSize" min="48" max="120" step="2" value="78">
+                <b id="fontSizeVal">78</b>
+              </label>
+              <label class="range-row">Межбуквенное
+                <input type="range" id="optSpacing" min="-2" max="8" step="0.5" value="0.4">
+                <b id="spacingVal">0.4</b>
+              </label>
+              <label class="range-row">Обводка
+                <input type="range" id="optOutline" min="0" max="12" step="0.5" value="5.5">
+                <b id="outlineVal">5.5</b>
+              </label>
+              <label class="range-row">Тень
+                <input type="range" id="optShadow" min="0" max="8" step="0.5" value="2">
+                <b id="shadowVal">2</b>
+              </label>
+              <label class="range-row">Свечение
+                <input type="range" id="optGlow" min="0" max="8" step="0.5" value="0">
+                <b id="glowVal">0</b>
+              </label>
+              <label class="range-row">Отступ снизу
+                <input type="range" id="optMarginV" min="5" max="45" step="1" value="16">
+                <b id="marginVVal">16%</b>
+              </label>
+            </div>
+
+            <div class="color-grid">
+              <label class="color-field"><span>Текст</span><input type="color" id="optColorText" value="#ffffff"></label>
+              <label class="color-field"><span>Акцент</span><input type="color" id="optColorActive" value="#ffd400"></label>
+              <label class="color-field"><span>Обводка</span><input type="color" id="optColorOutline" value="#000000"></label>
+              <label class="color-field"><span>Подложка</span><input type="color" id="optColorBox" value="#000000"></label>
+            </div>
+
+            <div class="switch-row">
+              <label class="switch"><input type="checkbox" id="optBox"><i></i><span>Подложка под текст</span></label>
+              <label class="switch"><input type="checkbox" id="optUpper"><i></i><span>КАПСОМ</span></label>
+            </div>
+            <div class="range-grid" id="boxRow">
+              <label class="range-row">Прозрачность
+                <input type="range" id="optBoxOpacity" min="0" max="100" step="5" value="55">
+                <b id="boxOpacityVal">55%</b>
+              </label>
+              <label class="range-row">Отступ в подложке
+                <input type="range" id="optBoxPadding" min="4" max="40" step="1" value="14">
+                <b id="boxPaddingVal">14</b>
+              </label>
+            </div>
+          </div>
+
+          <div class="font-preview-wrap">
+            <div class="font-preview" id="fontPreview">
+              <div class="fp-video"></div>
+              <div class="fp-subs" id="fpSubs"><span>вот</span><span class="active">главный</span><span>секрет</span></div>
+              <span class="fp-tag">preview</span>
+            </div>
+            <span class="fc-hint">живой предпросмотр стиля</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="well">
+        <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></span><h3>Последние проекты</h3><span class="hint">нажми, чтобы открыть клипы</span></div>
+        <div id="recentList" class="recent-list"><div class="empty">Пока пусто. Запусти первый проект.</div></div>
+      </div>
+    </section>
+
+    <!-- ============ JOBS ============ -->
+    <section class="page hidden" id="page-jobs">
+      <div id="jobsList" class="jobs-list"><div class="empty">Очередь пуста</div></div>
+    </section>
+
+    <!-- ============ LIBRARY ============ -->
+    <section class="page hidden" id="page-lib">
+      <div class="lib-toolbar">
+        <select id="libProject"><option value="">Все проекты</option></select>
+        <input id="libSearch" type="search" placeholder="Поиск по тексту или заголовку…">
+        <div class="spacer"></div>
+        <span class="count" id="libCount"></span>
+        <button class="btn" id="syncAllBtn" title="Загрузить все клипы в облако">В облако</button>
+      </div>
+      <div id="clipsGrid" class="clips-grid"><div class="empty">Клипов пока нет</div></div>
+    </section>
+
+    <!-- ============ AI TRENDS ============ -->
+    <section class="page hidden" id="page-trends">
+      <div class="trend-hero">
+        <div class="trend-hero-copy">
+          <p class="eyebrow"><span class="pulse"></span>YouTube Shorts · локальный ИИ</p>
+          <h2 class="trend-head">Что заходит <span class="grad">прямо сейчас</span></h2>
+          <p class="trend-lead">Соберём свежие Shorts из 40 ниш, посчитаем темы, каналы и просмотры, подберём длинные ролики для нарезки, а локальная модель напишет разбор и план публикаций.</p>
+          <div class="btn-row trend-actions">
+            <button class="btn primary" id="trendRun">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.7 4.6 4.6 1.7-4.6 1.7L12 15.8l-1.7-4.6L5.7 9.5l4.6-1.7z"/><path d="M18.4 14.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z"/></svg>
+              Анализировать Shorts
+            </button>
+            <button class="btn ghost hidden" id="trendCancel">Отменить</button>
+          </div>
+          <div class="trend-fineprint">Данные: публичная выдача YouTube · модель: <span id="trendModel">локальная</span></div>
+        </div>
+        <div class="trend-stat-board" id="trendStats">
+          <div class="trend-stat"><b>—</b><span>Shorts собрано</span></div>
+          <div class="trend-stat"><b>—</b><span>ниш</span></div>
+          <div class="trend-stat"><b>—</b><span>каналов</span></div>
+          <div class="trend-stat"><b>—</b><span>видео для нарезки</span></div>
+        </div>
+      </div>
+
+      <div class="trend-progress hidden" id="trendProgress">
+        <div class="progress"><i id="trendBar"></i></div>
+        <div class="trend-progress-meta"><span id="trendStage">Собираем данные…</span><span id="trendPct">0%</span></div>
+      </div>
+
+      <div class="empty trend-empty" id="trendEmpty">
+        <span class="trend-empty-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5l5-5 3.2 3.2L20 7.4"/><path d="M15.4 7.4H20v4.6"/></svg></span>
+        <b id="trendEmptyTitle">Отчёта пока нет</b>
+        <p id="trendEmptyText">Нажми «Анализировать Shorts» — соберём актуальную выдачу и покажем, какие темы и каналы растут.</p>
+      </div>
+
+      <div class="trend-report hidden" id="trendReport">
+        <div class="grid-2">
+          <div class="well">
+            <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5V9.2M12 18.5V5.4M19 18.5v-6.3"/></svg></span><h3>Что происходит</h3><span class="hint" id="trendWhen"></span></div>
+            <div class="trend-md" id="trendSummary"></div>
+          </div>
+          <div class="well">
+            <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16M4 12h16M4 16.5h10"/></svg></span><h3>Темы в топе</h3><span class="hint">по свежим Shorts</span></div>
+            <div class="topic-list" id="trendTopics"></div>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.2" r="3.2"/><path d="M3.6 19.2c.5-3.1 2.7-4.7 5.4-4.7s4.9 1.6 5.4 4.7"/><path d="M16.2 5.2a3 3 0 0 1 0 6M17 14.6c2 .4 3.2 1.9 3.5 4.6"/></svg></span><h3>Ютуберы, которые набирают</h3><span class="hint" id="trendCreatorsHint"></span></div>
+          <div class="creator-grid" id="trendCreators"></div>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0l-3.4-3.4M12 14l3.4-3.4"/><path d="M4.5 16.5v1.6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.6"/></svg></span><h3>Видео для нарезки</h3><span class="hint" id="trendSourcesHint"></span></div>
+          <p class="muted small source-lead">Длинные ролики по горячим темам. Нажми «Взять в нарезку» — ссылка подставится в новый проект, а скачивание и рендер пойдут локально.</p>
+          <div class="source-grid" id="trendSources"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="well">
+            <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.5 6.1 6.1 2.5-6.1 2.5-2.5 6.1-2.5-6.1L3.4 12.2l6.1-2.5z"/></svg></span><h3>Разбор и идеи</h3><span class="hint">от локальной модели</span></div>
+            <div class="trend-md" id="trendAnalysis"></div>
+          </div>
+          <div class="well">
+            <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 5.4a1.1 1.1 0 0 1 1.66-.94l8.4 6.06a1.1 1.1 0 0 1 0 1.8l-8.4 6.06a1.1 1.1 0 0 1-1.66-.94z"/></svg></span><h3>Свежие хиты</h3><span class="hint">кликабельны</span></div>
+            <div class="trend-videos" id="trendVideos"></div>
+          </div>
+        </div>
+
+        <div class="trend-foot" id="trendFoot"></div>
+      </div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section class="page hidden" id="page-settings">
+      <div class="grid-2">
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></span><h3>Обработка</h3></div>
+          <div class="form-grid">
+            <label>Модель Whisper
+              <select data-set="whisper_model">
+                <option value="large-v3-turbo">large-v3-turbo</option>
+                <option value="large-v3">large-v3</option>
+                <option value="medium">medium</option>
+                <option value="small">small</option>
+                <option value="base">base</option>
+                <option value="tiny">tiny</option>
+              </select>
+            </label>
+            <label>Устройство
+              <select data-set="device">
+                <option value="cuda">Видеокарта</option>
+                <option value="cpu">Процессор</option>
+              </select>
+            </label>
+            <label>Точность
+              <select data-set="compute_type">
+                <option value="float16">float16 (GPU)</option>
+                <option value="int8_float16">int8_float16</option>
+                <option value="int8">int8 (CPU)</option>
+                <option value="float32">float32</option>
+              </select>
+            </label>
+            <label>Кодек
+              <select data-set="encoder">
+                <option value="auto">Авто (NVENC если есть)</option>
+                <option value="x264">x264 (качество)</option>
+                <option value="nvenc">NVENC (скорость)</option>
+              </select>
+            </label>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" data-set="delete_source"><i></i><span>Удалять исходное видео после нарезки</span></label>
+            <label class="switch"><input type="checkbox" data-set="loudnorm"><i></i><span>Нормализация громкости</span></label>
+          </div>
+          <div class="path-row"><span>Рабочая папка</span><code id="workDir"></code></div>
+          <div class="path-row"><span>Библиотека</span><code id="libDir"></code></div>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18a4.3 4.3 0 0 1-.6-8.5 5.6 5.6 0 0 1 10.7-1.1A4.4 4.4 0 0 1 17 17.9"/><path d="M7.5 18H17"/></svg></span><h3>Облако</h3><span class="hint">rclone: Google Drive, Dropbox, OneDrive, MEGA, S3</span></div>
+          <div class="form-grid">
+            <label>Хранилище
+              <select id="cloudRemote" data-set="cloud_remote"><option value="">не выбрано</option></select>
+            </label>
+            <label>Папка в облаке
+              <input type="text" data-set="cloud_path" placeholder="Verto">
+            </label>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" data-set="cloud_enabled"><i></i><span>Автоматически загружать клипы в облако</span></label>
+            <label class="switch"><input type="checkbox" data-set="cloud_delete_local"><i></i><span>Удалять локальную копию после загрузки</span></label>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="cloudRefresh">Обновить список</button>
+            <button class="btn" id="cloudCheck">Проверить</button>
+            <button class="btn primary sm" id="cloudSetup">Настроить облако</button>
+          </div>
+          <div class="cloud-status" id="cloudStatus">rclone не настроен</div>
+          <p class="muted small">Без облака клипы остаются в папке библиотеки на диске. Настроить можно в один клик: откроется окно rclone, выбери провайдера и войди в аккаунт.</p>
+        </div>
+
+        <div class="well yt-wide">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="4"/><path d="M10.4 9.6l4.6 2.4-4.6 2.4z"/></svg></span><h3>YouTube</h3><span class="hint">автопубликация клипов</span></div>
+          <div class="yt-connect">
+            <div class="yt-avatar" id="ytAvatar">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="4"/><path d="M10.4 9.6l4.6 2.4-4.6 2.4z"/></svg>
+            </div>
+            <div class="yt-channel">
+              <strong id="ytChannelName">Канал не подключён</strong>
+              <span id="ytChannelMeta">Подключи аккаунт, чтобы публиковать клипы</span>
+            </div>
+            <button class="btn primary sm" id="ytConnectBtn">Подключить канал</button>
+            <button class="btn sm hidden" id="ytDisconnectBtn">Отключить</button>
+          </div>
+          <div class="yt-setup" id="ytSetup">
+            <div class="form-grid">
+              <label>Client ID
+                <input type="text" id="ytClientId" placeholder="…apps.googleusercontent.com">
+              </label>
+              <label>Client Secret
+                <input type="password" id="ytClientSecret" placeholder="GOCSPX-…">
+              </label>
+            </div>
+            <div class="btn-row">
+              <button class="btn sm" id="ytSaveClient">Сохранить ключи</button>
+              <label class="btn sm yt-file-btn">Загрузить client_secret.json
+                <input type="file" id="ytClientFile" accept="application/json,.json" hidden>
+              </label>
+              <button class="btn sm ghost hidden" id="ytKeysClose">Скрыть</button>
+            </div>
+            <div class="btn-row">
+              <a class="btn sm ghost" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Открыть Google Cloud</a>
+              <a class="btn sm ghost" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Включить YouTube Data API v3</a>
+            </div>
+            <div class="path-row"><span>Redirect URI</span><code id="ytRedirect">http://127.0.0.1:8765/api/youtube/oauth/callback</code></div>
+            <p class="muted small">Создай OAuth-клиент типа «Веб-приложение» в Google Cloud, включи YouTube Data API v3 и добавь этот Redirect URI. Ключи хранятся только на этом компьютере.</p>
+          </div>
+          <div class="form-grid">
+            <label>Доступ
+              <select data-set="youtube_privacy">
+                <option value="public">Публичное</option>
+                <option value="unlisted">По ссылке</option>
+                <option value="private">Приватное</option>
+              </select>
+            </label>
+            <label>Категория
+              <select data-set="youtube_category">
+                <option value="24">Развлечения</option>
+                <option value="20">Игры</option>
+                <option value="23">Юмор</option>
+                <option value="22">Люди и блоги</option>
+                <option value="10">Музыка</option>
+                <option value="27">Образование</option>
+                <option value="28">Наука и техника</option>
+                <option value="17">Спорт</option>
+                <option value="26">Хобби и стиль</option>
+                <option value="25">Новости и политика</option>
+                <option value="15">Животные</option>
+                <option value="19">Путешествия</option>
+                <option value="2">Авто и транспорт</option>
+                <option value="1">Кино и анимация</option>
+                <option value="29">Некоммерческие</option>
+              </select>
+            </label>
+            <label>Теги
+              <input type="text" data-set="youtube_tags" placeholder="shorts, нарезка, стрим">
+            </label>
+            <label>Суффикс заголовка
+              <input type="text" data-set="youtube_title_suffix" placeholder=" #shorts">
+            </label>
+            <label class="span-2">Описание
+              <textarea data-set="youtube_description" rows="3" placeholder="Описание под видео"></textarea>
+            </label>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" data-set="youtube_notify_subscribers"><i></i><span>Уведомлять подписчиков</span></label>
+            <label class="switch"><input type="checkbox" data-set="youtube_made_for_kids"><i></i><span>Сделано для детей</span></label>
+          </div>
+          <div class="btn-row">
+            <button class="btn sm" id="ytSync">Загрузить все клипы</button>
+            <button class="btn sm ghost" id="ytKeysToggle">Ключи OAuth</button>
+          </div>
+          <div class="cloud-status" id="ytStatus">Канал не подключён</div>
+          <p class="muted small">Загрузка идёт через официальный YouTube Data API в фоне, по одному ролику. Дневная квота — примерно 6 публикаций. Нажми на иконку YouTube у клипа, чтобы выгрузить его вручную.</p>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.7 4.6 4.6 1.7-4.6 1.7L12 15.8l-1.7-4.6L5.7 9.5l4.6-1.7z"/><path d="M18.4 14.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z"/></svg></span><h3><span class="keep-case">AI</span>-ранжирование</h3><span class="hint">локальная модель через Ollama</span></div>
+          <div class="form-grid">
+            <label>Модель Ollama
+              <input type="text" data-set="ollama_model" placeholder="qwen3.5:2b">
+            </label>
+            <label>Адрес Ollama
+              <input type="text" data-set="ollama_url" placeholder="http://127.0.0.1:11434">
+            </label>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" data-set="use_llm"><i></i><span>Использовать LLM для выбора лучших моментов</span></label>
+          </div>
+          <div class="cloud-status" id="ollamaStatus">не проверено</div>
+        </div>
+
+        <div class="well">
+          <div class="card-head"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M9 20h6M12 16.5V20"/></svg></span><h3>Система</h3></div>
+          <div class="sys-list" id="sysList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- modal -->
+<div class="modal hidden" id="modal">
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-card">
+    <button class="modal-close" data-close aria-label="Закрыть">×</button>
+    <div class="modal-video"><video id="modalVideo" controls playsinline></video></div>
+    <div class="modal-info">
+      <input id="modalTitle" class="title-input" maxlength="120" aria-label="Заголовок клипа">
+      <div class="meta-row" id="modalMeta"></div>
+      <div class="modal-text" id="modalText"></div>
+      <div class="modal-actions">
+        <a class="btn primary" id="modalDownload" download>Скачать</a>
+        <button class="btn" id="modalCloud">В облако</button>
+        <button class="btn" id="modalYoutube">На YouTube</button>
+        <button class="btn danger" id="modalDelete">Удалить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

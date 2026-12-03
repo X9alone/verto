@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from ..config import DEPLOY, ffmpeg_path, settings
-from .utils import JobContext, clean_text
+from .utils import JobContext, clean_text, release_memory
 
 _MODEL_CACHE: dict[tuple, object] = {}
 
@@ -219,8 +219,10 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
     (work_dir / "transcript.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     ctx.log(f"Распознано слов: {len(words)}, сегментов: {len(segments)} за {(time.time()-t0)/60:.1f} мин")
     if DEPLOY:
-        # Free hosts have 512 MB RAM: release the model before ffmpeg starts.
+        # Free hosts have 512 MB RAM: release the model and return its heap to
+        # the OS before ffmpeg starts, otherwise the render can be OOM-killed.
         _MODEL_CACHE.clear()
+        release_memory()
     ctx.set(1.0, "transcribe", "Речь распознана")
     return result
 

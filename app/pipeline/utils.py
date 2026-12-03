@@ -223,6 +223,27 @@ def clean_text(text: str) -> str:
     return text
 
 
+def release_memory() -> None:
+    """Give freed heap back to the OS before spawning a memory-hungry ffmpeg.
+
+    Python releases the WhisperModel object, but glibc often keeps the freed
+    pages in its arena. On a 512 MB free host that is enough to make the render
+    step run out of memory, so ask the allocator to trim explicitly.
+    """
+    import gc
+
+    gc.collect()
+    try:
+        import ctypes
+
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            ctypes.CDLL(None).malloc_trim(0)
+    except Exception:
+        pass
+
+
 def safe_filename(name: str, limit: int = 60) -> str:
     name = re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", name or "").strip()
     name = re.sub(r"\s+", " ", name)

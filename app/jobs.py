@@ -19,7 +19,7 @@ from .pipeline.metadata import generate_for_clip
 from .pipeline.render import make_thumb, render_clip
 from .pipeline.segment import plan_clips
 from .pipeline.transcribe import load_transcript, transcribe
-from .pipeline.utils import Canceled, JobContext, media_info, safe_filename
+from .pipeline.utils import Canceled, JobContext, media_info, release_memory, safe_filename
 
 
 class JobManager:
@@ -232,6 +232,10 @@ class JobManager:
         if not plan:
             raise RuntimeError("Не удалось подобрать фрагменты (слишком мало речи)")
         ctx.set(1.0, "segment", f"Подобрано {len(plan)} фрагментов")
+
+        # Whisper is unloaded at the end of transcription, but Python/glibc may
+        # still hold its pages. Return them before ffmpeg allocates frame buffers.
+        release_memory()
 
         # ---- 5. render -------------------------------------------------
         db.update_project(pid, status="rendering")

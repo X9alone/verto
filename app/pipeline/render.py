@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from ..config import FONTS_DIR, ffmpeg_path
+from ..config import DEPLOY, FONTS_DIR, ffmpeg_path
 from .crop import compose_filter, crop_filter, detect_facecam, face_path, fit_rect
 from .subtitles import build_ass
 from .utils import CREATE_NO_WINDOW, Canceled, JobContext, media_info, watch_cancel
@@ -180,10 +180,14 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
         vcodec = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                   "-profile:v", "high", "-level", "4.1"]
 
-    cmd = [ffmpeg_path(), "-hide_banner", "-y", "-nostdin",
+    # A 0.1 vCPU free container gains nothing from many threads, but each one
+    # costs memory. Pin decode/filter/encode to one thread while deployed.
+    one_thread = ["-threads", "1"] if DEPLOY else []
+    cmd = [ffmpeg_path(), "-hide_banner", "-y", "-nostdin", *one_thread,
            "-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(src),
-           "-map", "0:v:0", "-vf", vf, *vcodec,
-           "-g", str(fps * 2), "-pix_fmt", "yuv420p"]
+           "-map", "0:v:0", *(["-filter_threads", "1"] if DEPLOY else []),
+           "-vf", vf, *vcodec,
+           "-g", str(fps * 2), "-pix_fmt", "yuv420p", *one_thread]
 
     if info.get("has_audio", True):
         af = "aresample=48000"

@@ -270,10 +270,11 @@ def _clip_description(clip: dict) -> str:
     project = db.get_project(clip.get("project_id") or "")
     if project and project.get("title"):
         source = str(project["title"])[:160]
+        low = ai.lower()
         if lang == "en":
-            if not re.search(r"[А-Яа-яЁё]", source):
+            if not re.search(r"[А-Яа-яЁё]", source) and "from the stream" not in low:
                 parts.append("Source: " + source)
-        else:
+        elif "из стрима" not in low:
             parts.append("Источник: " + source)
     description = "\n\n".join(parts)
     if "#shorts" not in description.lower():

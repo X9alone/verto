@@ -116,6 +116,7 @@ DEFAULTS: dict = {
     # YouTube upload
     "youtube_privacy": "public",       # public | unlisted | private
     "youtube_category": "24",           # YouTube category id
+    "youtube_language": "ru",           # ru | en — language of auto-written title/description/tags
     "youtube_tags": "shorts, нарезка, стрим",
     "youtube_title_suffix": " #shorts",
     "youtube_description": "Нарезка со стрима.\n\n#shorts",
@@ -247,6 +248,8 @@ class Settings:
             "1", "2", "10", "15", "17", "19", "20", "22", "23", "24", "25", "26", "27", "28", "29",
         }:
             out["youtube_category"] = "24"
+        if out.get("youtube_language") not in ("ru", "en"):
+            out["youtube_language"] = "ru"
         out["youtube_made_for_kids"] = bool(out.get("youtube_made_for_kids"))
         out["youtube_notify_subscribers"] = bool(out.get("youtube_notify_subscribers", True))
         for key, limit in (

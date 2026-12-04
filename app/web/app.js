@@ -735,6 +735,7 @@
     $("#modalTags").value = Array.isArray(clipMeta.yt_tags)
       ? clipMeta.yt_tags.join(", ")
       : (clipMeta.yt_tags || "");
+    $("#modalLang").value = clipMeta.yt_language || "";
     $("#modalSaveMeta").onclick = async () => {
       try {
         await api(`/api/clips/${clip.id}`, {
@@ -752,10 +753,14 @@
       const btn = $("#modalRegen");
       btn.disabled = true;
       try {
-        const r = await api(`/api/clips/${clip.id}/metadata`, { method: "POST" });
+        const r = await api(`/api/clips/${clip.id}/metadata`, {
+          method: "POST",
+          body: JSON.stringify({ language: $("#modalLang").value || null }),
+        });
         const m = (r.clip && r.clip.meta) || {};
         $("#modalDescription").value = m.yt_description || "";
         $("#modalTags").value = Array.isArray(m.yt_tags) ? m.yt_tags.join(", ") : "";
+        if (m.yt_language) $("#modalLang").value = m.yt_language;
         toast("ИИ обновил описание и теги", "ok");
         refresh(true);
       } catch (e) {

@@ -557,6 +557,12 @@
                 <option value="29">Некоммерческие</option>
               </select>
             </label>
+            <label>Язык YouTube
+              <select data-set="youtube_language">
+                <option value="ru">Русский</option>
+                <option value="en">English (выше доход)</option>
+              </select>
+            </label>
             <label>Теги
               <input type="text" data-set="youtube_tags" placeholder="shorts, нарезка, стрим">
             </label>
@@ -617,6 +623,12 @@
       <div class="modal-text" id="modalText"></div>
       <details class="modal-yt-box" id="modalYtBox">
         <summary>Описание и теги для YouTube</summary>
+        <label class="modal-label" for="modalLang">Язык описания и тегов</label>
+        <select id="modalLang" class="modal-tags">
+          <option value="">Как в настройках</option>
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+        </select>
         <label class="modal-label" for="modalDescription">Описание</label>
         <textarea id="modalDescription" class="modal-textarea" rows="4" placeholder="ИИ напишет автоматически…"></textarea>
         <label class="modal-label" for="modalTags">Теги через запятую</label>

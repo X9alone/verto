@@ -31,7 +31,7 @@ from .pipeline.utils import CREATE_NO_WINDOW, media_info
 init_env()
 db.init()
 
-BUILD = "2026-12-04-render-4"
+BUILD = "2026-12-04-render-5"
 
 app = FastAPI(title="Verto", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -533,10 +533,13 @@ async def api_clip_update(cid: str, request: Request):
     if not clip:
         raise HTTPException(404, "not found")
     fields = {}
-    if "title" in body:
-        fields["title"] = str(body["title"])[:120]
     meta = dict(clip.get("meta") or {})
     meta_changed = False
+    if "title" in body:
+        fields["title"] = str(body["title"])[:120]
+        # A hand-edited title invalidates the auto-translated YouTube title.
+        if meta.pop("yt_title", None) is not None:
+            meta_changed = True
     if "description" in body:
         meta["yt_description"] = str(body["description"] or "")[:4900]
         meta_changed = True
@@ -551,7 +554,7 @@ async def api_clip_update(cid: str, request: Request):
 
 
 @app.post("/api/clips/{cid}/metadata")
-def api_clip_metadata(cid: str):
+async def api_clip_metadata(cid: str, request: Request):
     """Regenerate the YouTube description and tags for one clip."""
     clip = db.get_clip(cid)
     if not clip:
@@ -559,15 +562,29 @@ def api_clip_metadata(cid: str):
     project = db.get_project(clip.get("project_id") or "") or {}
     from .pipeline.metadata import generate_for_clip
 
+    cfg = settings.all()
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    lang = str((body or {}).get("language") or "").strip().lower()
+    if lang in ("ru", "en"):
+        cfg["youtube_language"] = lang
+
     generated = generate_for_clip(
         clip.get("text") or "",
         clip.get("title") or "",
-        settings.all(),
+        cfg,
         project.get("title") or "",
     )
     meta = dict(clip.get("meta") or {})
     meta["yt_description"] = generated["description"]
     meta["yt_tags"] = generated["tags"]
+    meta["yt_language"] = generated.get("language") or cfg.get("youtube_language") or "ru"
+    if generated.get("title"):
+        meta["yt_title"] = generated["title"]
+    else:
+        meta.pop("yt_title", None)
     db.update_clip(cid, meta=meta)
     return {"clip": _clip_public(db.get_clip(cid))}
 

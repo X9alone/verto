@@ -296,6 +296,9 @@ class JobManager:
                                                 cfg, project.get("title") or "", ctx)
                         prev_meta["yt_description"] = gen["description"]
                         prev_meta["yt_tags"] = gen["tags"]
+                        prev_meta["yt_language"] = gen.get("language")
+                        if gen.get("title"):
+                            prev_meta["yt_title"] = gen["title"]
                         db.update_clip(prev["id"], meta=prev_meta)
                         prev["meta"] = prev_meta
                     except Exception as e:
@@ -327,6 +330,9 @@ class JobManager:
                                             cfg, project.get("title") or "", ctx)
                     clip_meta["yt_description"] = gen["description"]
                     clip_meta["yt_tags"] = gen["tags"]
+                    clip_meta["yt_language"] = gen.get("language")
+                    if gen.get("title"):
+                        clip_meta["yt_title"] = gen["title"]
                 except Exception as e:
                     ctx.log(f"Авто-описание не создано: {e}")
 

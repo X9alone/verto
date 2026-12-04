@@ -240,7 +240,8 @@ def disconnect() -> dict:
 # ----------------------------------------------------------------------
 # metadata
 def _clip_title(clip: dict) -> str:
-    title = re.sub(r"\s+", " ", str(clip.get("title") or "Shorts")).strip()
+    meta = clip.get("meta") or {}
+    title = re.sub(r"\s+", " ", str(meta.get("yt_title") or clip.get("title") or "Shorts")).strip()
     suffix = str(settings.get("youtube_title_suffix") or "")
     if suffix.strip() and suffix.strip().lower() not in title.lower():
         title = title + suffix if suffix.startswith(" ") else title + " " + suffix
@@ -252,6 +253,7 @@ def _clip_title(clip: dict) -> str:
 def _clip_description(clip: dict) -> str:
     parts: list[str] = []
     meta = clip.get("meta") or {}
+    lang = str(meta.get("yt_language") or settings.get("youtube_language") or "ru").lower()
     ai = str(meta.get("yt_description") or "").strip()
     if ai:
         # The AI text already has a call to action and hashtags; adding the
@@ -262,11 +264,17 @@ def _clip_description(clip: dict) -> str:
         if text:
             parts.append(text[:2600])
         extra = str(settings.get("youtube_description") or "").strip()
-        if extra:
+        # The stock Russian template does not belong in an English listing.
+        if extra and not (lang == "en" and extra == "Нарезка со стрима.\n\n#shorts"):
             parts.append(extra)
     project = db.get_project(clip.get("project_id") or "")
     if project and project.get("title"):
-        parts.append("Источник: " + str(project["title"])[:160])
+        source = str(project["title"])[:160]
+        if lang == "en":
+            if not re.search(r"[А-Яа-яЁё]", source):
+                parts.append("Source: " + source)
+        else:
+            parts.append("Источник: " + source)
     description = "\n\n".join(parts)
     if "#shorts" not in description.lower():
         description = (description + "\n\n#shorts").strip()
@@ -281,7 +289,8 @@ def _clip_tags(clip: dict) -> list[str]:
         values.extend(str(v) for v in raw_meta)
     elif isinstance(raw_meta, str):
         values.extend(re.split(r"[,;\n]+", raw_meta))
-    values.extend(re.split(r"[,;\n]+", str(settings.get("youtube_tags") or "")))
+    from .pipeline.metadata import base_tags
+    values.extend(base_tags(settings.all()))
 
     tags: list[str] = []
     seen: set[str] = set()

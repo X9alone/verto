@@ -84,11 +84,13 @@ def _shorten(text: str, limit: int) -> str:
     return (cut[:space] if space > 0 else cut).rstrip(" ,—-") + "…"
 
 
-def _keywords(text: str, limit: int = 12) -> list[str]:
+def _keywords(text: str, limit: int = 12, latin_only: bool = False) -> list[str]:
     words: dict[str, int] = {}
     for raw in _WORD_RE.findall((text or "").lower()):
         word = raw.strip("-_")
         if len(word) < 4 or word in _STOP or word.isdigit():
+            continue
+        if latin_only and not re.fullmatch(r"[a-z0-9\-]+", word):
             continue
         words[word] = words.get(word, 0) + 1
     ranked = sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -118,13 +120,40 @@ def _dedupe(values) -> list[str]:
     return out
 
 
+RU_BASE_TAGS = ["shorts", "нарезка", "стрим"]
+EN_BASE_TAGS = ["shorts", "stream highlights", "gaming", "funny moments", "viral"]
+_DEFAULT_RU_TAGS = ", ".join(RU_BASE_TAGS)
+
+
+def _lang(cfg: dict) -> str:
+    """Target language for YouTube metadata: ``ru`` (default) or ``en``."""
+    return "en" if str(cfg.get("youtube_language") or "").lower() == "en" else "ru"
+
+
+def _has_cyrillic(text: str) -> bool:
+    return bool(re.search(r"[А-Яа-яЁё]", str(text or "")))
+
+
 def _base_tags(cfg: dict) -> list[str]:
-    raw = str(cfg.get("youtube_tags") or "shorts, нарезка, стрим")
-    tags = [_clean_tag(v) for v in re.split(r"[,;\n]+", raw)]
+    raw = str(cfg.get("youtube_tags") or "").strip()
+    if not raw or raw == _DEFAULT_RU_TAGS:
+        tags = list(EN_BASE_TAGS if _lang(cfg) == "en" else RU_BASE_TAGS)
+    else:
+        tags = [_clean_tag(v) for v in re.split(r"[,;\n]+", raw)]
+        if _lang(cfg) == "en":
+            # A custom list may still contain Russian tags; keep only Latin ones
+            # so an English listing stays English.
+            latin = [t for t in tags if t and not _has_cyrillic(t)]
+            tags = latin or list(EN_BASE_TAGS)
     tags = _dedupe([t for t in tags if t])
     if "shorts" not in {t.lower() for t in tags}:
         tags.insert(0, "shorts")
     return tags
+
+
+def base_tags(cfg: dict) -> list[str]:
+    """Base tags in the selected YouTube language (public helper)."""
+    return _base_tags(cfg)
 
 
 def _hashtag(word: str) -> str:
@@ -145,12 +174,35 @@ def _append_hashtags(description: str, hashtags: list[str]) -> str:
 
 
 def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
+    lang = _lang(cfg)
     body = re.sub(r"\s+", " ", text or "").strip()
     sentences = _sentences(body)
     summary = " ".join(sentences[:3]) if sentences else ""
+    summary = _shorten(summary, 420) if summary else ""
+
+    if lang == "en":
+        # An English listing must not contain a Russian paragraph. Keep the
+        # transcript summary only when the fragment itself is English;
+        # otherwise use a neutral English intro and let the tags carry the topic.
+        if not summary or _has_cyrillic(summary):
+            summary = "A highlight from the stream, cut into a short vertical clip."
+        keywords = _dedupe(
+            _keywords(title, 6, latin_only=True) + _keywords(body, 12, latin_only=True)
+        )[:12]
+        tags = _dedupe(_base_tags(cfg) + keywords)[:24]
+        hashtags = [_hashtag(w) for w in (keywords[:5] or EN_BASE_TAGS[1:4])]
+
+        parts = [summary]
+        source = str(project_title or "").strip()
+        if source and not _has_cyrillic(source):
+            parts.append(f"From the stream «{_shorten(source, 90)}».")
+        if "subscrib" not in summary.lower():
+            parts.append("Subscribe for more clips.")
+        description = _append_hashtags("\n\n".join(parts), hashtags)
+        return {"description": description[:4900], "tags": tags}
+
     if not summary:
         summary = title or "Новый короткий клип со стрима."
-    summary = _shorten(summary, 420)
 
     # The generated title is a clean, on-topic phrase, so its words go first:
     # they describe the clip better than the most frequent filler in speech.
@@ -198,20 +250,40 @@ def _ollama_json(cfg: dict, prompt: str, timeout: float = 75.0) -> dict | None:
 
 
 def _llm(text: str, title: str, project_title: str, cfg: dict) -> dict | None:
+    lang = _lang(cfg)
     snippet = re.sub(r"\s+", " ", text or "")[:1500]
-    prompt = (
-        "Ты — SMM-редактор YouTube Shorts. По тексту фрагмента стрима придумай "
-        "описание и теги для публикации. Пиши по-русски, живо и по теме, без выдуманных фактов.\n"
-        "Требования:\n"
-        "- description: 2–4 предложения (до 500 символов), по сути фрагмента, с лёгким призывом "
-        "досмотреть или подписаться;\n"
-        "- tags: 8–12 коротких тегов по теме (можно русские и английские), без решётки;\n"
-        "- hashtags: 3–5 коротких хэштегов по теме, без решётки.\n"
-        'Ответ строго в JSON: {"description": "...", "tags": ["..."], "hashtags": ["..."]}\n\n'
-        f"Заголовок: {title or 'фрагмент стрима'}\n"
-        f"Стрим: {project_title or 'неизвестно'}\n"
-        f"Текст: {snippet}"
-    )
+    if lang == "en":
+        prompt = (
+            "You are an SMM editor for YouTube Shorts. Based on the stream fragment "
+            "transcript, write an English title, description and tags for publishing. "
+            "If the transcript is in another language, translate the gist into natural "
+            "English. Do not invent facts.\n"
+            "Requirements:\n"
+            "- title: one short catchy English title (up to 90 characters), no quotes;\n"
+            "- description: 2–4 sentences (up to 500 characters), on the topic, with a "
+            "light call to watch to the end or subscribe;\n"
+            "- tags: 8–12 short topical tags in English, no #;\n"
+            "- hashtags: 3–5 short topical hashtags in English, no #.\n"
+            'Reply strictly in JSON: {"title": "...", "description": "...", '
+            '"tags": ["..."], "hashtags": ["..."]}\n\n'
+            f"Title: {title or 'stream fragment'}\n"
+            f"Stream: {project_title or 'unknown'}\n"
+            f"Text: {snippet}"
+        )
+    else:
+        prompt = (
+            "Ты — SMM-редактор YouTube Shorts. По тексту фрагмента стрима придумай "
+            "описание и теги для публикации. Пиши по-русски, живо и по теме, без выдуманных фактов.\n"
+            "Требования:\n"
+            "- description: 2–4 предложения (до 500 символов), по сути фрагмента, с лёгким призывом "
+            "досмотреть или подписаться;\n"
+            "- tags: 8–12 коротких тегов по теме (можно русские и английские), без решётки;\n"
+            "- hashtags: 3–5 коротких хэштегов по теме, без решётки.\n"
+            'Ответ строго в JSON: {"description": "...", "tags": ["..."], "hashtags": ["..."]}\n\n'
+            f"Заголовок: {title or 'фрагмент стрима'}\n"
+            f"Стрим: {project_title or 'неизвестно'}\n"
+            f"Текст: {snippet}"
+        )
     data = _ollama_json(cfg, prompt)
     if not data:
         return None
@@ -222,7 +294,12 @@ def _llm(text: str, title: str, project_title: str, cfg: dict) -> dict | None:
     raw_hashtags = data.get("hashtags")
     tags = raw_tags if isinstance(raw_tags, list) else re.split(r"[,;\n]+", str(raw_tags or ""))
     hashtags = raw_hashtags if isinstance(raw_hashtags, list) else re.split(r"[,;\n]+", str(raw_hashtags or ""))
-    return {"description": desc, "tags": tags, "hashtags": hashtags}
+    out = {"description": desc, "tags": tags, "hashtags": hashtags}
+    if lang == "en":
+        yt_title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip().strip('"«»')
+        if 3 <= len(yt_title) <= 100:
+            out["title"] = yt_title
+    return out
 
 
 def generate_for_clip(text: str, title: str, cfg: dict | None = None,
@@ -243,4 +320,8 @@ def generate_for_clip(text: str, title: str, cfg: dict | None = None,
     tags = _dedupe(_base_tags(cfg) + list(result.get("tags") or []))[:30]
     hashtags = list(result.get("hashtags") or [])
     description = _append_hashtags(str(result.get("description") or ""), hashtags)
-    return {"description": description[:4900], "tags": tags}
+    out = {"description": description[:4900], "tags": tags, "language": _lang(cfg)}
+    title_en = str(result.get("title") or "").strip()
+    if title_en:
+        out["title"] = title_en[:100]
+    return out

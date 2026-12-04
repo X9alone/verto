@@ -381,24 +381,28 @@ def crop_filter(src_w: int, src_h: int, out_w: int, out_h: int, points, dur: flo
     src_ratio = src_w / max(1, src_h)
 
     if mode == "fit":
-        # Show the entire source frame and fill the rest with clean black bars.
-        # No blurred backdrop and no stretching.
+        # Show the entire source frame without cropping, but fill the empty
+        # space with a blurred, slightly darkened copy of the same video instead
+        # of black bars. Subtitles still sit in the lower blurred strip.
         w, h, x, y = fit_rect(src_w, src_h, out_w, out_h)
         return (
-            f"scale={w}:{h}:flags=lanczos,"
-            f"pad={out_w}:{out_h}:{x}:{y}:color=black,setsar=1"
+            f"split=2[bg][fg];"
+            f"[bg]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+            f"crop={out_w}:{out_h},gblur=sigma=28,"
+            f"eq=brightness=-0.04:saturation=0.9[bg2];"
+            f"[fg]scale={w}:{h}:flags=lanczos[fg2];"
+            f"[bg2][fg2]overlay={x}:{y},setsar=1"
         )
 
     if mode == "blur" or src_ratio < target_ratio - 0.01:
         # blurred background + full frame on top
-        fg_h = int(out_w / src_ratio) if src_ratio else out_h
-        fg_h = min(fg_h, out_h)
         return (
             f"split=2[bg][fg];"
             f"[bg]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
-            f"crop={out_w}:{out_h},gblur=sigma=28[bg2];"
+            f"crop={out_w}:{out_h},gblur=sigma=28,"
+            f"eq=brightness=-0.04:saturation=0.9[bg2];"
             f"[fg]scale={out_w}:-2:flags=lanczos[fg2];"
-            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2"
+            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
 
     if src_ratio > target_ratio + 0.01:

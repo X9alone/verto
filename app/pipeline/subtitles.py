@@ -263,15 +263,18 @@ def build_ass(words: list[dict], clip_start: float, clip_end: float, hook_title:
     margin_v = int(play_h * _clamp(cfg.get("subtitle_margin_v", 16), 3, 50) / 100.0)
     hook_margin = int(round(140 * scale))
 
-    # In "full frame" mode the picture is letterboxed. Keep the subtitles and
-    # the hook attached to the visible video, not floating on the black bars.
+    # In "full frame" mode the picture sits between two blurred strips. Centre
+    # the subtitles in the lower strip and the hook in the upper one so neither
+    # covers the actual video.
     if video_height is not None and video_height < play_h - 2:
         top = max(0.0, min(float(video_top), play_h - 1.0))
         height = max(1.0, min(float(video_height), play_h - top))
         bar_bottom = play_h - (top + height)
         inset = max(8, int(round(height * 0.03)))
-        margin_v = int(min(play_h * 0.5, bar_bottom + inset))
-        hook_margin = int(min(play_h * 0.5, top + inset))
+        # Alignment 2: MarginV is the gap from the bottom edge to the text.
+        margin_v = int(max(inset, bar_bottom * 0.5 - font_size * 0.55))
+        # Alignment 8: MarginV is the gap from the top edge to the text.
+        hook_margin = int(max(inset, top * 0.5 - font_size * 0.34))
 
     # With BorderStyle=3 libass paints the box with OutlineColour, so use the
     # configured box colour there instead of the text outline colour.

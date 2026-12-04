@@ -64,7 +64,7 @@ DEFAULTS: dict = {
     "clip_target": 24,
     "clips_count": 0,          # 0 = auto by video length
     "max_clips": 60,
-    "crop_mode": "smart",       # smart | center | blur | fit (whole frame, black bars)
+    "crop_mode": "smart",       # smart | center | blur | fit (whole frame, blurred edges)
     "video_height": 1920,
     "fps": 30,
     "encoder": "auto",          # auto | x264 | nvenc

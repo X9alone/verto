@@ -261,7 +261,7 @@ def _clip_description(clip: dict) -> str:
         parts.append(ai[:2600])
     else:
         text = re.sub(r"\s+", " ", str(clip.get("text") or "")).strip()
-        if text:
+        if text and not (lang == "en" and re.search(r"[А-Яа-яЁё]", text)):
             parts.append(text[:2600])
         extra = str(settings.get("youtube_description") or "").strip()
         # The stock Russian template does not belong in an English listing.

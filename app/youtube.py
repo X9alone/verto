@@ -267,6 +267,11 @@ def _clip_description(clip: dict) -> str:
         # The stock Russian template does not belong in an English listing.
         if extra and not (lang == "en" and extra == "Нарезка со стрима.\n\n#shorts"):
             parts.append(extra)
+        if lang == "en" and not parts:
+            # No AI text and no usable English transcript: still publish a
+            # short English description instead of a bare "#shorts".
+            parts.append("A highlight from the stream, cut into a short vertical clip.\n\n"
+                         "Subscribe for more clips.")
     project = db.get_project(clip.get("project_id") or "")
     if project and project.get("title"):
         source = str(project["title"])[:160]

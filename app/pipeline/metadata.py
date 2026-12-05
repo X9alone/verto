@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import re
 
+from ..i18n import tr
+
 _STOP = {
     # russian
     "и", "в", "во", "не", "на", "что", "с", "со", "по", "это", "как", "он", "она",
@@ -310,7 +312,8 @@ def generate_for_clip(text: str, title: str, cfg: dict | None = None,
     if cfg.get("use_llm") and cfg.get("ollama_model"):
         try:
             if ctx:
-                ctx.log("AI пишет описание и теги для YouTube…")
+                ctx.log(tr("AI пишет описание и теги для YouTube…",
+                           "AI is writing the YouTube description and tags…"))
             result = _llm(text, title, project_title, cfg)
         except Exception:
             result = None

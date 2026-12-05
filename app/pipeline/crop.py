@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import YUNET, ffmpeg_path
+from ..i18n import tr
 from .utils import CREATE_NO_WINDOW, JobContext
 
 
@@ -171,7 +172,8 @@ def face_path(src: Path, start: float, dur: float, work_dir: Path, ctx: JobConte
             return None
         centers = _detect_centers(frames, ctx)
         found = sum(1 for c in centers if c is not None)
-        ctx.log(f"Лица найдены на {found}/{len(centers)} кадрах")
+        ctx.log(tr(f"Лица найдены на {found}/{len(centers)} кадрах",
+                   f"Faces found in {found}/{len(centers)} frames"))
         if found < max(1, len(centers) * 0.15):
             return None
         smooth = _smooth(centers, fps=_TRACK_FPS)

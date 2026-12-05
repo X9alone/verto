@@ -48,6 +48,8 @@ def _env_int(name: str, default: int) -> int:
 
 
 DEFAULTS: dict = {
+    # app language: ru | en — interface, subtitles, trends and YouTube metadata
+    "app_language": "ru",
     # storage
     "work_dir": str(DEFAULT_ROOT / "work"),
     "library_dir": str(DEFAULT_ROOT / "library"),
@@ -178,6 +180,8 @@ class Settings:
     def _normalize(self, d: dict) -> dict:
         out = dict(d)
         # sanity checks
+        if out.get("app_language") not in ("ru", "en"):
+            out["app_language"] = "ru"
         out["clip_min"] = max(5, min(120, int(out.get("clip_min", 18))))
         out["clip_max"] = max(out["clip_min"] + 3, min(180, int(out.get("clip_max", 32))))
         out["clip_target"] = max(out["clip_min"], min(out["clip_max"], int(out.get("clip_target", 24))))
@@ -274,6 +278,10 @@ class Settings:
             for k, v in patch.items():
                 if k in DEFAULTS:
                     self._data[k] = v
+            # The app language is the master switch: it also drives the language
+            # of auto-written YouTube metadata unless the caller sets it too.
+            if "app_language" in patch and "youtube_language" not in patch:
+                self._data["youtube_language"] = self._data["app_language"]
             self._data = self._normalize(self._data)
             self.save()
             return dict(self._data)
@@ -297,6 +305,11 @@ class Settings:
 
 
 settings = Settings()
+
+
+def app_lang() -> str:
+    """Current application language: ``ru`` (default) or ``en``."""
+    return "en" if str(settings.get("app_language") or "ru").lower() == "en" else "ru"
 
 
 def init_env() -> None:

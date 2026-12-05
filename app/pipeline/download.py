@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from ..config import ffmpeg_path, settings
+from ..i18n import tr
 from .utils import Canceled, JobContext, media_info
 
 
@@ -22,10 +23,11 @@ class _Progress:
             if total:
                 pct = got / total
                 # download occupies 0..0.85 of this stage
-                self.ctx.set(pct * 0.85, "download",
-                             f"Скачивание {pct*100:.0f}% · {got/1e6:.0f}/{total/1e6:.0f} МБ · {d.get('speed') and round((d.get('speed') or 0)/1e6,1)} МБ/с")
+                self.ctx.set(pct * 0.85, "download", tr(
+                    f"Скачивание {pct*100:.0f}% · {got/1e6:.0f}/{total/1e6:.0f} МБ · {d.get('speed') and round((d.get('speed') or 0)/1e6,1)} МБ/с",
+                    f"Downloading {pct*100:.0f}% · {got/1e6:.0f}/{total/1e6:.0f} MB · {d.get('speed') and round((d.get('speed') or 0)/1e6,1)} MB/s"))
         elif d.get("status") == "finished":
-            self.ctx.set(0.9, "download", "Обработка файла…")
+            self.ctx.set(0.9, "download", tr("Обработка файла…", "Processing file…"))
 
 
 def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
@@ -60,7 +62,7 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
     if cookies_file:
         ydl_opts["cookiefile"] = cookies_file
 
-    ctx.set(0.01, "download", "Получаем информацию о видео…")
+    ctx.set(0.01, "download", tr("Получаем информацию о видео…", "Fetching video info…"))
     ctx.check_cancel()
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -68,9 +70,10 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
         if info.get("_type") == "playlist":
             entries = [e for e in (info.get("entries") or []) if e]
             if not entries:
-                raise RuntimeError("Не удалось найти видео по ссылке")
+                raise RuntimeError(tr("Не удалось найти видео по ссылке",
+                                      "Could not find a video at that link"))
             info = entries[0]
-        title = info.get("title") or "Без названия"
+        title = info.get("title") or tr("Без названия", "Untitled")
         duration = float(info.get("duration") or 0)
         meta = {
             "title": title,
@@ -80,8 +83,9 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
             "thumbnail": info.get("thumbnail"),
             "webpage_url": info.get("webpage_url") or url,
         }
-        ctx.log(f"Видео: {title} ({duration/60:.1f} мин)")
-        ctx.set(0.03, "download", f"Скачивание: {title}")
+        ctx.log(tr(f"Видео: {title} ({duration/60:.1f} мин)",
+                   f"Video: {title} ({duration/60:.1f} min)"))
+        ctx.set(0.03, "download", tr(f"Скачивание: {title}", f"Downloading: {title}"))
         ydl.download([url])
     ctx.check_cancel()
 
@@ -89,7 +93,8 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
     files = sorted(dest_dir.glob("source.*"), key=lambda p: p.stat().st_mtime, reverse=True)
     files = [f for f in files if f.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")]
     if not files:
-        raise RuntimeError("Видео скачано, но файл не найден")
+        raise RuntimeError(tr("Видео скачано, но файл не найден",
+                              "Video downloaded, but the file was not found"))
     path = files[0]
     if path.suffix.lower() != ".mp4":
         mp4 = dest_dir / "source.mp4"
@@ -97,7 +102,7 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
                  "-hide_banner", "-y", "-i", str(path), "-c", "copy", str(mp4)], check=True)
         path.unlink(missing_ok=True)
         path = mp4
-    ctx.set(0.92, "download", "Проверка файла…")
+    ctx.set(0.92, "download", tr("Проверка файла…", "Checking file…"))
     try:
         mi = media_info(path)
         meta.update({k: mi[k] for k in ("duration", "width", "height", "size") if k in mi})
@@ -105,7 +110,7 @@ def download(url: str, dest_dir: Path, ctx: JobContext, max_height: int = 1080,
             meta["duration"] = mi.get("duration", 0)
     except Exception as e:
         ctx.log(f"ffprobe warning: {e}")
-    ctx.set(1.0, "download", "Видео скачано")
+    ctx.set(1.0, "download", tr("Видео скачано", "Video downloaded"))
     return path, meta
 
 

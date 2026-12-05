@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 from . import db
 from .config import DATA_DIR, settings
+from .i18n import tr
 
 CLIENT_FILE = DATA_DIR / "youtube_client.json"
 TOKEN_FILE = DATA_DIR / "youtube_token.json"
@@ -44,16 +45,20 @@ class YouTubeError(RuntimeError):
 # client config and OAuth
 def _client_config() -> dict:
     if not CLIENT_FILE.exists():
-        raise YouTubeError("Ключи OAuth не заданы. Вставь Client ID и Client Secret в настройках.")
+        raise YouTubeError(tr("Ключи OAuth не заданы. Вставь Client ID и Client Secret в настройках.",
+                              "OAuth keys are not set. Enter the Client ID and Client Secret in settings."))
     try:
         data = json.loads(CLIENT_FILE.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise YouTubeError(f"Не удалось прочитать ключи OAuth: {exc}") from exc
+        raise YouTubeError(tr(f"Не удалось прочитать ключи OAuth: {exc}",
+                              f"Could not read the OAuth keys: {exc}")) from exc
     if not isinstance(data, dict) or not ("web" in data or "installed" in data):
-        raise YouTubeError("Файл ключей должен быть client_secret.json из Google Cloud.")
+        raise YouTubeError(tr("Файл ключей должен быть client_secret.json из Google Cloud.",
+                              "The key file must be client_secret.json from Google Cloud."))
     section = data.get("web") or data.get("installed") or {}
     if not section.get("client_id") or not section.get("client_secret"):
-        raise YouTubeError("В ключах OAuth нет client_id или client_secret.")
+        raise YouTubeError(tr("В ключах OAuth нет client_id или client_secret.",
+                              "The OAuth keys have no client_id or client_secret."))
     return data
 
 
@@ -79,14 +84,14 @@ def _client_id_masked() -> str:
 def save_client_config(raw: dict) -> dict:
     """Accept a full client_secret.json or plain client_id/client_secret."""
     if not isinstance(raw, dict):
-        raise YouTubeError("Некорректные ключи OAuth.")
+        raise YouTubeError(tr("Некорректные ключи OAuth.", "Invalid OAuth keys."))
     if "web" in raw or "installed" in raw:
         cfg = raw
     else:
         cid = str(raw.get("client_id") or "").strip()
         secret = str(raw.get("client_secret") or "").strip()
         if not cid or not secret:
-            raise YouTubeError("Укажи Client ID и Client Secret.")
+            raise YouTubeError(tr("Укажи Client ID и Client Secret.", "Enter the Client ID and Client Secret."))
         cfg = {
             "web": {
                 "client_id": cid,
@@ -136,9 +141,10 @@ def exchange_code(code: str, state: str) -> dict:
     with _lock:
         entry = _pending_states.pop(state, None)
     if not entry or time.time() - float(entry.get("at") or 0) > 900:
-        raise YouTubeError("Ссылка авторизации устарела. Нажми «Подключить канал» ещё раз.")
+        raise YouTubeError(tr("Ссылка авторизации устарела. Нажми «Подключить канал» ещё раз.",
+                              "The authorization link has expired. Click “Connect channel” again."))
     if not code:
-        raise YouTubeError("Google не вернул код авторизации.")
+        raise YouTubeError(tr("Google не вернул код авторизации.", "Google did not return an authorization code."))
     cfg = _client_config()
     from google_auth_oauthlib.flow import Flow
 
@@ -156,9 +162,10 @@ def exchange_code(code: str, state: str) -> dict:
         _channel_cache.update(at=0.0, data=None)
     channel = channel_info(force=True)
     if not channel:
-        raise YouTubeError(
-            "Доступ получен, но не удалось прочитать канал. Проверь, что включён YouTube Data API v3."
-        )
+        raise YouTubeError(tr(
+            "Доступ получен, но не удалось прочитать канал. Проверь, что включён YouTube Data API v3.",
+            "Access granted, but the channel could not be read. Check that the YouTube Data API v3 is enabled.",
+        ))
     return {"ok": True, "channel": channel}
 
 
@@ -188,13 +195,15 @@ def authorized() -> bool:
 def _service():
     creds = credentials()
     if not creds:
-        raise YouTubeError("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.")
+        raise YouTubeError(tr("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.",
+                              "YouTube channel is not connected. Click “Connect channel” in settings."))
     try:
         from googleapiclient.discovery import build
 
         return build("youtube", "v3", credentials=creds, cache_discovery=False)
     except Exception as exc:
-        raise YouTubeError(f"Не удалось подключиться к YouTube API: {exc}") from exc
+        raise YouTubeError(tr(f"Не удалось подключиться к YouTube API: {exc}",
+                              f"Could not connect to the YouTube API: {exc}")) from exc
 
 
 def channel_info(force: bool = False) -> dict | None:
@@ -355,12 +364,15 @@ def _friendly_error(exc: Exception) -> str:
                 message = raw[:300]
                 reasons = []
             if "quotaExceeded" in (reasons or []) or "quota" in raw.lower():
-                return (
+                return tr(
                     "Квота YouTube API исчерпана. Обычно она сбрасывается в полночь "
-                    "по тихоокеанскому времени; за один день можно загрузить около 6 роликов."
+                    "по тихоокеанскому времени; за один день можно загрузить около 6 роликов.",
+                    "The YouTube API quota is exhausted. It usually resets at midnight "
+                    "Pacific Time; about 6 videos can be uploaded per day.",
                 )
             if "youtubeSignupRequired" in (reasons or []):
-                return "У Google-аккаунта нет канала YouTube. Создай канал и подключи его заново."
+                return tr("У Google-аккаунта нет канала YouTube. Создай канал и подключи его заново.",
+                          "The Google account has no YouTube channel. Create a channel and connect it again.")
             if message:
                 return f"YouTube API {status or ''}: {message}"[:2000]
             return f"YouTube API {status or ''}: {raw[:500]}"
@@ -374,10 +386,10 @@ def _friendly_error(exc: Exception) -> str:
 def upload_clip(clip_id: str, progress_cb: Callable[[float], None] | None = None) -> str:
     clip = db.get_clip(clip_id)
     if not clip:
-        raise YouTubeError("Клип не найден.")
+        raise YouTubeError(tr("Клип не найден.", "Clip not found."))
     path = Path(clip.get("path") or "")
     if not path.exists():
-        raise YouTubeError("Файл клипа не найден на диске.")
+        raise YouTubeError(tr("Файл клипа не найден на диске.", "The clip file was not found on disk."))
     service = _service()
     try:
         from googleapiclient.http import MediaFileUpload
@@ -401,7 +413,8 @@ def upload_clip(clip_id: str, progress_cb: Callable[[float], None] | None = None
 
     video_id = (response or {}).get("id")
     if not video_id:
-        raise YouTubeError("YouTube не вернул id загруженного видео.")
+        raise YouTubeError(tr("YouTube не вернул id загруженного видео.",
+                              "YouTube did not return the id of the uploaded video."))
     if progress_cb:
         progress_cb(1.0)
 
@@ -450,23 +463,26 @@ class YouTubeUploader:
                 db.update_clip(
                     clip["id"],
                     youtube_status="error",
-                    youtube_error="Загрузка прервана перезапуском приложения. Нажми кнопку YouTube, чтобы повторить.",
+                    youtube_error=tr("Загрузка прервана перезапуском приложения. Нажми кнопку YouTube, чтобы повторить.",
+                                     "Upload interrupted by an app restart. Click the YouTube button to retry."),
                     youtube_progress=0,
                 )
 
     def enqueue(self, clip_id: str, force: bool = False) -> dict:
         clip = db.get_clip(clip_id)
         if not clip:
-            raise YouTubeError("Клип не найден.")
+            raise YouTubeError(tr("Клип не найден.", "Clip not found."))
         status = clip.get("youtube_status") or "none"
         if not force and status in ("uploaded", "uploading", "queued"):
             return self.snapshot()
         path = Path(clip.get("path") or "")
         if not path.exists():
-            db.update_clip(clip_id, youtube_status="error", youtube_error="Файл клипа не найден.")
-            raise YouTubeError("Файл клипа не найден.")
+            db.update_clip(clip_id, youtube_status="error",
+                           youtube_error=tr("Файл клипа не найден.", "The clip file was not found."))
+            raise YouTubeError(tr("Файл клипа не найден.", "The clip file was not found."))
         if not authorized():
-            raise YouTubeError("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.")
+            raise YouTubeError(tr("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.",
+                                  "YouTube channel is not connected. Click “Connect channel” in settings."))
         with self._lock:
             if clip_id in self._queued or self.current == clip_id:
                 return self.snapshot()
@@ -478,7 +494,8 @@ class YouTubeUploader:
 
     def enqueue_all(self) -> int:
         if not authorized():
-            raise YouTubeError("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.")
+            raise YouTubeError(tr("Канал YouTube не подключён. Нажми «Подключить канал» в настройках.",
+                                  "YouTube channel is not connected. Click “Connect channel” in settings."))
         count = 0
         for clip in db.list_clips(limit=5000):
             status = clip.get("youtube_status") or "none"

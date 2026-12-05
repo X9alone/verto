@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR
+from .i18n import tr
 
 DB_PATH = DATA_DIR / "app.db"
 
@@ -228,8 +229,8 @@ def recover_jobs() -> None:
     """Mark jobs that were running when the app died; keep queued ones for restart."""
     c = _conn()
     c.execute(
-        "UPDATE jobs SET status='failed', error='Прервано: приложение было закрыто', finished_at=? WHERE status='running'",
-        (time.time(),),
+        "UPDATE jobs SET status='failed', error=?, finished_at=? WHERE status='running'",
+        (tr("Прервано: приложение было закрыто", "Interrupted: the app was closed"), time.time()),
     )
     c.commit()
 

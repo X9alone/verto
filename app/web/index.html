@@ -55,6 +55,12 @@
         <p id="pageSub">Ссылка на стрим, и через пару минут готовые Shorts</p>
       </div>
       <div class="top-actions">
+        <label class="lang-switch" title="Язык интерфейса / Interface language">
+          <select id="langSelect" aria-label="Язык интерфейса">
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+          </select>
+        </label>
         <button class="btn ghost" id="refreshBtn" title="Обновить" aria-label="Обновить">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="outline"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.2V10h-5.8"/></svg>
         </button>
@@ -649,6 +655,7 @@
 </div>
 
 <div id="toasts" class="toasts"></div>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

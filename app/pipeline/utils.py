@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Iterable
 
 from ..config import ffmpeg_path, ffprobe_path
+from ..i18n import tr
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -124,7 +125,8 @@ class JobContext:
         except subprocess.TimeoutExpired:
             kill_tree(p)
             out, _ = p.communicate()
-            raise RuntimeError(f"Команда превысила лимит времени: {cmd[0]}")
+            raise RuntimeError(tr(f"Команда превысила лимит времени: {cmd[0]}",
+                              f"Command exceeded the time limit: {cmd[0]}"))
         finally:
             self.proc = None
             watcher.join(timeout=1.0)
@@ -136,7 +138,8 @@ class JobContext:
         self.check_cancel()
         if check and p.returncode != 0:
             tail = "\n".join(out.splitlines()[-12:]) if out else ""
-            raise RuntimeError(f"Ошибка команды ({p.returncode}): {Path(cmd[0]).name}\n{tail}")
+            raise RuntimeError(tr(f"Ошибка команды ({p.returncode}): {Path(cmd[0]).name}\n{tail}",
+                              f"Command failed ({p.returncode}): {Path(cmd[0]).name}\n{tail}"))
         return subprocess.CompletedProcess(cmd, p.returncode, out, None)
 
 

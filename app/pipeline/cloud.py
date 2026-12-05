@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from ..config import rclone_path
+from ..i18n import tr
 from .utils import CREATE_NO_WINDOW
 
 
@@ -27,15 +28,15 @@ def list_remotes() -> list[str]:
 def check_remote(remote: str) -> tuple[bool, str]:
     rp = rclone_path()
     if not rp:
-        return False, "rclone не найден"
+        return False, tr("rclone не найден", "rclone not found")
     if not remote:
-        return False, "Облако не настроено"
+        return False, tr("Облако не настроено", "Cloud is not configured")
     try:
         out = subprocess.run([rp, "lsd", f"{remote}:", "--max-depth", "1"], capture_output=True, text=True,
                              encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, timeout=45)
         if out.returncode == 0:
-            return True, "Подключение работает"
-        return False, (out.stderr or out.stdout or "Ошибка подключения")[-400:]
+            return True, tr("Подключение работает", "Connection works")
+        return False, (out.stderr or out.stdout or tr("Ошибка подключения", "Connection error"))[-400:]
     except Exception as e:
         return False, str(e)
 
@@ -43,15 +44,15 @@ def check_remote(remote: str) -> tuple[bool, str]:
 def upload(path: Path, remote: str, remote_dir: str, ctx=None, delete_after: bool = False) -> tuple[bool, str]:
     rp = rclone_path()
     if not rp:
-        return False, "rclone не найден"
+        return False, tr("rclone не найден", "rclone not found")
     target = f"{remote}:{remote_dir.strip('/')}"
     cmd = [rp, "copy", str(path), target, "--stats", "0", "--retries", "3", "--low-level-retries", "10"]
     if ctx:
-        ctx.log(f"Загрузка в облако: {target}")
+        ctx.log(tr(f"Загрузка в облако: {target}", f"Uploading to the cloud: {target}"))
         # route through JobContext so a cancel aborts the rclone process
         res = ctx.run(cmd, timeout=1800, check=False)
         if res.returncode != 0:
-            return False, (res.stdout or "Ошибка загрузки")[-500:]
+            return False, (res.stdout or tr("Ошибка загрузки", "Upload error"))[-500:]
     else:
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -59,7 +60,7 @@ def upload(path: Path, remote: str, remote_dir: str, ctx=None, delete_after: boo
         except Exception as e:
             return False, str(e)
         if out.returncode != 0:
-            return False, (out.stderr or out.stdout or "Ошибка загрузки")[-500:]
+            return False, (out.stderr or out.stdout or tr("Ошибка загрузки", "Upload error"))[-500:]
     if delete_after:
         try:
             path.unlink(missing_ok=True)

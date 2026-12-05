@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import db
 from .config import settings
+from .i18n import tr
 from .pipeline import cloud
 from .pipeline.download import download, is_url
 from .pipeline.analyze import audio_energy
@@ -48,11 +49,12 @@ class JobManager:
         if not job:
             return
         if job["status"] == "queued":
-            db.update_job(job_id, status="canceled", finished_at=time.time(), message="Отменено")
+            db.update_job(job_id, status="canceled", finished_at=time.time(),
+                          message=tr("Отменено", "Canceled"))
         elif job["status"] == "running":
             # instant feedback: the worker finalizes the status once the
             # running subprocess is actually killed
-            db.update_job(job_id, stage="cancel", message="Отмена…")
+            db.update_job(job_id, stage="cancel", message=tr("Отмена…", "Canceling…"))
 
     def resume(self, job_id: str, params: dict):
         """Re-run an existing job in place, reusing its downloaded source,
@@ -61,7 +63,7 @@ class JobManager:
             return
         self.cancel_events[job_id] = threading.Event()
         db.update_job(job_id, status="queued", progress=0.0, stage="queued",
-                      message="В очереди", error=None, started_at=None,
+                      message=tr("В очереди", "Queued"), error=None, started_at=None,
                       finished_at=None, params=params)
         self.q.put(job_id)
 
@@ -94,7 +96,8 @@ class JobManager:
             return
         project = db.get_project(job["project_id"])
         if not project:
-            db.update_job(job_id, status="failed", error="Проект не найден", finished_at=time.time())
+            db.update_job(job_id, status="failed", error=tr("Проект не найден", "Project not found"),
+                          finished_at=time.time())
             return
 
         params = job.get("params") or {}
@@ -108,7 +111,7 @@ class JobManager:
         self.current = job_id
 
         db.update_job(job_id, status="running", started_at=time.time(), progress=0.0,
-                      stage="start", message="Запуск", log_path=str(log_path))
+                      stage="start", message=tr("Запуск", "Starting"), log_path=str(log_path))
 
         last_write = [0.0]
 
@@ -122,18 +125,19 @@ class JobManager:
         try:
             self._run(ctx, job, project, cfg, work_dir)
             db.update_job(job_id, status="done", progress=1.0, stage="done",
-                          message="Готово", finished_at=time.time())
+                          message=tr("Готово", "Done"), finished_at=time.time())
             db.update_project(project["id"], status="done")
         except Canceled:
-            ctx.log("Задача отменена пользователем")
-            db.update_job(job_id, status="canceled", finished_at=time.time(), message="Отменено")
+            ctx.log(tr("Задача отменена пользователем", "Job canceled by user"))
+            db.update_job(job_id, status="canceled", finished_at=time.time(),
+                          message=tr("Отменено", "Canceled"))
             db.update_project(project["id"], status="canceled")
         except Exception as e:
             msg = str(e)
-            ctx.log("ОШИБКА: " + msg)
+            ctx.log(tr("ОШИБКА: ", "ERROR: ") + msg)
             ctx.log(traceback.format_exc())
             db.update_job(job_id, status="failed", error=msg[-2000:], finished_at=time.time(),
-                          message="Ошибка: " + msg.splitlines()[0][:200])
+                          message=tr("Ошибка: ", "Error: ") + msg.splitlines()[0][:200])
             db.update_project(project["id"], status="failed")
         finally:
             self.current = None
@@ -151,15 +155,16 @@ class JobManager:
         resume = bool(params.get("resume"))
 
         # ---- 1. source -------------------------------------------------
-        ctx.set(0.0, "download", "Подготовка источника…")
+        ctx.set(0.0, "download", tr("Подготовка источника…", "Preparing source…"))
         src_path: Path | None = None
         meta: dict = {}
         existing = sorted(work_dir.glob("source.*"), key=lambda p: p.stat().st_size, reverse=True)
         existing = [p for p in existing if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")]
         if reuse and existing:
             src_path = existing[0]
-            ctx.log(f"Используем уже скачанный файл: {src_path.name}")
-            ctx.set(1.0, "download", "Источник готов")
+            ctx.log(tr(f"Используем уже скачанный файл: {src_path.name}",
+                       f"Using the already downloaded file: {src_path.name}"))
+            ctx.set(1.0, "download", tr("Источник готов", "Source ready"))
         elif kind == "url":
             db.update_project(pid, status="downloading")
             src_path, meta = download(
@@ -173,34 +178,42 @@ class JobManager:
         else:
             src_path = Path(source)
             if not src_path.exists():
-                raise RuntimeError(f"Файл не найден: {source}")
+                raise RuntimeError(tr(f"Файл не найден: {source}", f"File not found: {source}"))
             try:
                 meta = media_info(src_path)
             except Exception:
                 meta = {}
-            ctx.set(1.0, "download", "Файл готов")
+            ctx.set(1.0, "download", tr("Файл готов", "File ready"))
 
         info = media_info(src_path)
         duration = float(info.get("duration") or meta.get("duration") or 0)
-        ctx.log(f"Источник: {src_path.name} · {info.get('width')}x{info.get('height')} · {duration/60:.1f} мин")
+        ctx.log(tr(f"Источник: {src_path.name} · {info.get('width')}x{info.get('height')} · {duration/60:.1f} мин",
+                   f"Source: {src_path.name} · {info.get('width')}x{info.get('height')} · {duration/60:.1f} min"))
         if duration <= 1:
-            raise RuntimeError("Не удалось определить длительность видео")
+            raise RuntimeError(tr("Не удалось определить длительность видео",
+                                  "Could not determine the video duration"))
 
         # ---- 2. transcription -----------------------------------------
-        ctx.set(0.0, "transcribe", "Распознавание речи…")
+        translate = str(cfg.get("app_language") or "ru").lower() == "en"
+        ctx.set(0.0, "transcribe", tr("Распознавание речи…", "Speech recognition…"))
         transcript = load_transcript(work_dir) if reuse else None
+        # Switching the app language must not reuse a transcript in the old
+        # language: re-run Whisper so subtitles match the selected version.
+        if transcript is not None and translate and transcript.get("output_language") != "en":
+            transcript = None
         if transcript is None:
             db.update_project(pid, status="transcribing")
             transcript = transcribe(src_path, work_dir, ctx, language=cfg.get("language", "auto"),
-                                    model_name=cfg.get("whisper_model"), duration=duration)
+                                    model_name=cfg.get("whisper_model"), duration=duration,
+                                    translate_to_english=translate)
             db.update_project(pid, language=transcript.get("language"), duration=transcript.get("duration") or duration)
         else:
-            ctx.log("Используем сохранённую расшифровку")
-            ctx.set(1.0, "transcribe", "Расшифровка загружена")
+            ctx.log(tr("Используем сохранённую расшифровку", "Using the saved transcript"))
+            ctx.set(1.0, "transcribe", tr("Расшифровка загружена", "Transcript loaded"))
         audio_file = work_dir / "audio.wav"
 
         # ---- 3. audio energy ------------------------------------------
-        ctx.set(0.0, "analyze", "Анализ звука…")
+        ctx.set(0.0, "analyze", tr("Анализ звука…", "Audio analysis…"))
         # Reuse the WAV that speech recognition just wrote: no second decode
         # of the whole source just to measure loudness.
         energy = audio_energy(src_path, work_dir, ctx,
@@ -213,14 +226,14 @@ class JobManager:
 
         # ---- 4. clip planning -----------------------------------------
         db.update_project(pid, status="analyzing")
-        ctx.set(0.0, "segment", "Подбор фрагментов…")
+        ctx.set(0.0, "segment", tr("Подбор фрагментов…", "Selecting fragments…"))
         plan_path = work_dir / "plan.json"
         plan = None
         # a resumed job must pick up the exact same plan, not re-rank with the LLM
         if resume and plan_path.exists():
             try:
                 plan = json.loads(plan_path.read_text(encoding="utf-8"))
-                ctx.log("Используем сохранённый план фрагментов")
+                ctx.log(tr("Используем сохранённый план фрагментов", "Using the saved clip plan"))
             except Exception:
                 plan = None
         if not plan:
@@ -230,8 +243,9 @@ class JobManager:
             except Exception:
                 pass
         if not plan:
-            raise RuntimeError("Не удалось подобрать фрагменты (слишком мало речи)")
-        ctx.set(1.0, "segment", f"Подобрано {len(plan)} фрагментов")
+            raise RuntimeError(tr("Не удалось подобрать фрагменты (слишком мало речи)",
+                                  "Could not select fragments (not enough speech)"))
+        ctx.set(1.0, "segment", tr(f"Подобрано {len(plan)} фрагментов", f"Selected {len(plan)} fragments"))
 
         # Whisper is unloaded at the end of transcription, but Python/glibc may
         # still hold its pages. Return them before ffmpeg allocates frame buffers.
@@ -274,7 +288,8 @@ class JobManager:
                 db.update_clip(rec["id"], cloud_status="uploaded", cloud_url=url)
             else:
                 db.update_clip(rec["id"], cloud_status="error")
-                ctx.log(f"Облако: ошибка загрузки — {info_msg}")
+                ctx.log(tr(f"Облако: ошибка загрузки — {info_msg}",
+                           f"Cloud: upload failed — {info_msg}"))
 
         n = len(plan)
         for i, clip in enumerate(plan):
@@ -287,8 +302,9 @@ class JobManager:
                                text=clip.get("text") or "", score=clip.get("score") or 0.0,
                                meta={"reasons": clip.get("reasons") or [],
                                      "source": str(src_path)})
-                ctx.log(f"Клип {i+1}/{n} уже готов — пропускаем рендер")
-                ctx.set(i / n, "render", f"Клип {i+1}/{n} уже готов")
+                ctx.log(tr(f"Клип {i+1}/{n} уже готов — пропускаем рендер",
+                           f"Clip {i+1}/{n} is ready — skipping render"))
+                ctx.set(i / n, "render", tr(f"Клип {i+1}/{n} уже готов", f"Clip {i+1}/{n} is ready"))
                 prev_meta = dict(prev.get("meta") or {})
                 if cfg.get("auto_metadata", True) and not prev_meta.get("yt_description"):
                     try:
@@ -302,12 +318,14 @@ class JobManager:
                         db.update_clip(prev["id"], meta=prev_meta)
                         prev["meta"] = prev_meta
                     except Exception as e:
-                        ctx.log(f"Авто-описание не создано: {e}")
+                        ctx.log(tr(f"Авто-описание не создано: {e}",
+                                   f"Auto description failed: {e}"))
                 if prev.get("cloud_status") != "uploaded":
                     upload_cloud(prev, Path(prev["path"]))
                 continue
 
-            ctx.set(i / n, "render", f"Рендер {i+1}/{n}: {clip.get('title','')[:50]}")
+            ctx.set(i / n, "render", tr(f"Рендер {i+1}/{n}: {clip.get('title','')[:50]}",
+                                        f"Render {i+1}/{n}: {clip.get('title','')[:50]}"))
             name = f"{i+1:02d}_{safe_filename(clip.get('title') or 'clip', 40)}"
             out_path = project_dir / (name + ".mp4")
             suffix = 1
@@ -316,7 +334,8 @@ class JobManager:
                 suffix += 1
 
             def clip_progress(frac: float, i=i, n=n):
-                ctx.set((i + frac) / n, "render", f"Рендер {i+1}/{n} · {frac*100:.0f}%")
+                ctx.set((i + frac) / n, "render",
+                        tr(f"Рендер {i+1}/{n} · {frac*100:.0f}%", f"Render {i+1}/{n} · {frac*100:.0f}%"))
 
             render_clip(src_path, clip, work_dir, out_path, cfg, transcript, ctx,
                         progress_cb=clip_progress, src_info=info)
@@ -334,12 +353,13 @@ class JobManager:
                     if gen.get("title"):
                         clip_meta["yt_title"] = gen["title"]
                 except Exception as e:
-                    ctx.log(f"Авто-описание не создано: {e}")
+                    ctx.log(tr(f"Авто-описание не создано: {e}",
+                               f"Auto description failed: {e}"))
 
             rec = db.create_clip(
                 project_id=pid, idx=i, start=clip["start"], end=clip["end"],
                 duration=clip.get("duration") or (clip["end"] - clip["start"]),
-                title=clip.get("title") or f"Фрагмент {i+1}", text=clip.get("text") or "",
+                title=clip.get("title") or tr(f"Фрагмент {i+1}", f"Clip {i+1}"), text=clip.get("text") or "",
                 score=clip.get("score") or 0.0, path=str(out_path),
                 thumb=str(thumb) if thumb.exists() else None,
                 size=out_path.stat().st_size if out_path.exists() else 0,
@@ -361,14 +381,16 @@ class JobManager:
             db.delete_clip(old["id"])
 
         # ---- 6. cleanup ------------------------------------------------
-        ctx.set(0.0, "finalize", "Завершение…")
+        ctx.set(0.0, "finalize", tr("Завершение…", "Finishing…"))
         if cfg.get("delete_source", True) and kind == "url" and src_path:
             try:
                 src_path.unlink(missing_ok=True)
-                ctx.log("Исходное видео удалено с диска (оно осталось в облаке/на YouTube)")
+                ctx.log(tr("Исходное видео удалено с диска (оно осталось в облаке/на YouTube)",
+                           "Source video removed from disk (it remains in the cloud/on YouTube)"))
             except Exception as e:
-                ctx.log(f"Не удалось удалить исходник: {e}")
-        ctx.set(1.0, "finalize", "Готово")
+                ctx.log(tr(f"Не удалось удалить исходник: {e}",
+                           f"Could not delete the source: {e}"))
+        ctx.set(1.0, "finalize", tr("Готово", "Done"))
 
 
 manager = JobManager()

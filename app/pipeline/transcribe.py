@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from ..config import DEPLOY, ffmpeg_path, settings
+from ..i18n import tr
 from .utils import JobContext, clean_text, release_memory
 
 _MODEL_CACHE: dict[tuple, object] = {}
@@ -55,7 +56,8 @@ def get_model(model_name: str, device: str, compute_type: str, ctx: JobContext |
     from faster_whisper import WhisperModel
 
     if ctx:
-        ctx.log(f"Загружаем модель {model_name} ({device}/{compute_type})…")
+        ctx.log(tr(f"Загружаем модель {model_name} ({device}/{compute_type})…",
+               f"Loading model {model_name} ({device}/{compute_type})…"))
     model = WhisperModel(
         model_name,
         device=device,
@@ -109,17 +111,18 @@ def _iter_wav_chunks(path: Path, seconds: int):
 
 
 def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto",
-               model_name: str | None = None, duration: float = 0.0) -> dict:
+               model_name: str | None = None, duration: float = 0.0,
+               translate_to_english: bool = False) -> dict:
     model_name = model_name or settings.get("whisper_model")
     device = settings.get("device")
     compute_type = settings.get("compute_type")
 
     audio = work_dir / "audio.wav"
     if not audio.exists():
-        ctx.set(0.0, "transcribe", "Извлекаем аудиодорожку…")
+        ctx.set(0.0, "transcribe", tr("Извлекаем аудиодорожку…", "Extracting audio…"))
         extract_audio(src, audio, ctx)
     size_mb = audio.stat().st_size / 1e6
-    ctx.log(f"Аудио: {size_mb:.0f} МБ")
+    ctx.log(tr(f"Аудио: {size_mb:.0f} МБ", f"Audio: {size_mb:.0f} MB"))
     if not duration:
         from .utils import media_info
 
@@ -141,6 +144,7 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
             segs, info = model.transcribe(
                 audio_data,
                 language=lang or detected_lang,
+                task="translate" if translate_to_english else "transcribe",
                 beam_size=5,
                 word_timestamps=True,
                 vad_filter=True,
@@ -153,8 +157,13 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
             if first_info is None:
                 first_info = info
                 detected_lang = info.language
-                ctx.log(f"Язык: {info.language} (уверенность {info.language_probability:.2f}), "
-                        f"длительность {duration/60:.1f} мин")
+                mode = tr("перевод на английский", "translating to English") if translate_to_english else tr("распознавание", "transcription")
+                ctx.log(tr(
+                    f"Язык: {info.language} (уверенность {info.language_probability:.2f}), "
+                    f"длительность {duration/60:.1f} мин · {mode}",
+                    f"Language: {info.language} (confidence {info.language_probability:.2f}), "
+                    f"duration {duration/60:.1f} min · {mode}",
+                ))
             for seg in segs:
                 ctx.check_cancel()
                 text = clean_text(seg.text)
@@ -181,15 +190,20 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
                     frac = min(1.0, pos / duration)
                     speed = (pos / max(0.1, now - t_start))
                     ctx.set(0.05 + 0.93 * frac, "transcribe",
-                            f"Распознавание {frac*100:.0f}% · {pos/60:.1f}/{duration/60:.1f} мин · {speed:.1f}x")
+                            tr(f"Распознавание {frac*100:.0f}% · {pos/60:.1f}/{duration/60:.1f} мин · {speed:.1f}x",
+                               f"Transcribing {frac*100:.0f}% · {pos/60:.1f}/{duration/60:.1f} min · {speed:.1f}x"))
         if first_info is None:
-            raise RuntimeError("Не удалось прочитать аудиодорожку")
+            raise RuntimeError(tr("Не удалось прочитать аудиодорожку", "Could not read the audio track"))
         return words, segments, first_info
 
-    ctx.set(0.05, "transcribe", "Запускаем распознавание речи…")
+    ctx.set(0.05, "transcribe", tr("Запускаем распознавание речи…", "Starting speech recognition…"))
     t0 = time.time()
-    span = f"{chunk_seconds // 60} мин" if chunk_seconds >= 60 else f"{chunk_seconds} сек"
-    ctx.log(f"Режим: {span} на фрагмент, потоков CPU: {_cpu_threads()}")
+    span = tr(
+        f"{chunk_seconds // 60} мин" if chunk_seconds >= 60 else f"{chunk_seconds} сек",
+        f"{chunk_seconds // 60} min" if chunk_seconds >= 60 else f"{chunk_seconds} sec",
+    )
+    ctx.log(tr(f"Режим: {span} на фрагмент, потоков CPU: {_cpu_threads()}",
+               f"Mode: {span} per chunk, CPU threads: {_cpu_threads()}"))
 
     def _is_cuda_error(err: Exception) -> bool:
         s = str(err).lower()
@@ -199,7 +213,8 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
         words, segments, info = run_all(device, compute_type)
     except Exception as e:
         if device == "cuda" and _is_cuda_error(e):
-            ctx.log(f"CUDA недоступна ({e}); переключаемся на CPU (int8). Это медленнее.")
+            ctx.log(tr(f"CUDA недоступна ({e}); переключаемся на CPU (int8). Это медленнее.",
+                   f"CUDA is unavailable ({e}); switching to CPU (int8). This is slower."))
             settings.update({"device": "cpu", "compute_type": "int8"})
             device, compute_type = "cpu", "int8"
             words, segments, info = run_all(device, compute_type)
@@ -208,6 +223,7 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
 
     result = {
         "language": info.language,
+        "output_language": "en" if translate_to_english else info.language,
         "language_probability": float(info.language_probability or 0),
         "duration": float(duration or info.duration or 0.0),
         "words": words,
@@ -217,13 +233,14 @@ def transcribe(src: Path, work_dir: Path, ctx: JobContext, language: str = "auto
         "created_at": time.time(),
     }
     (work_dir / "transcript.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    ctx.log(f"Распознано слов: {len(words)}, сегментов: {len(segments)} за {(time.time()-t0)/60:.1f} мин")
+    ctx.log(tr(f"Распознано слов: {len(words)}, сегментов: {len(segments)} за {(time.time()-t0)/60:.1f} мин",
+               f"Transcribed {len(words)} words, {len(segments)} segments in {(time.time()-t0)/60:.1f} min"))
     if DEPLOY:
         # Free hosts have 512 MB RAM: release the model and return its heap to
         # the OS before ffmpeg starts, otherwise the render can be OOM-killed.
         _MODEL_CACHE.clear()
         release_memory()
-    ctx.set(1.0, "transcribe", "Речь распознана")
+    ctx.set(1.0, "transcribe", tr("Речь распознана", "Speech recognized"))
     return result
 
 

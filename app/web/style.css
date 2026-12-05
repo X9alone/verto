@@ -368,6 +368,21 @@
   flex: 0 0 auto;
 }
 
+.lang-switch {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+
+.lang-switch select {
+  width: auto;
+  min-height: 36px;
+  padding: 0 30px 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background-position: calc(100% - 14px) 16px, calc(100% - 9px) 16px;
+}
+
 /* ------------------------------------------------------------------ controls */
 .btn {
   display: inline-flex;

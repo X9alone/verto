@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from ..config import DEPLOY, FONTS_DIR, ffmpeg_path
+from ..i18n import tr
 from .crop import compose_filter, crop_filter, detect_facecam, face_path, fit_rect
 from .subtitles import build_ass
 from .utils import CREATE_NO_WINDOW, Canceled, JobContext, media_info, watch_cancel
@@ -69,7 +70,7 @@ def _run_ffmpeg_progress(ctx: JobContext, cmd: list[str], duration: float, on_pr
     if ctx.cancel_event.is_set():
         raise Canceled()
     if p.returncode != 0:
-        raise RuntimeError("ffmpeg завершился с ошибкой:\n" + "\n".join(tail[-12:]))
+        raise RuntimeError(tr("ffmpeg завершился с ошибкой:\n", "ffmpeg exited with an error:\n") + "\n".join(tail[-12:]))
 
 
 def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict,
@@ -108,7 +109,7 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
                 cam = detect_facecam(src, start, dur, work_dir, ctx, src_w, src_h,
                                      corner_only=(want == "auto"))
             except Exception as e:
-                ctx.log(f"Поиск вебки не удался: {e}")
+                ctx.log(tr(f"Поиск вебки не удался: {e}", f"Webcam detection failed: {e}"))
                 cam = None
             if cam:
                 layout = "split" if want == "split" else "pip"
@@ -118,11 +119,13 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
                     cx = (fx + fw / 2) / max(1, src_w)
                     cy = (fy + fh / 2) / max(1, src_h)
                     cam_corner = ("t" if cy < 0.5 else "b") + ("l" if cx < 0.5 else "r")
-                where = "сплит: лицо сверху, игра снизу" if layout == "split" else \
-                    f"угол {cam_corner}"
-                ctx.log(f"Вебка стримера найдена (стабильность {cam['stable']*100:.0f}%) → {where}")
+                where = tr("сплит: лицо сверху, игра снизу", "split: face on top, gameplay below") if layout == "split" else \
+                    tr(f"угол {cam_corner}", f"corner {cam_corner}")
+                ctx.log(tr(f"Вебка стримера найдена (стабильность {cam['stable']*100:.0f}%) → {where}",
+                           f"Streamer webcam found (stability {cam['stable']*100:.0f}%) → {where}"))
             else:
-                ctx.log("Вебка стримера не найдена — обычное кадрирование")
+                ctx.log(tr("Вебка стримера не найдена — обычное кадрирование",
+                           "Streamer webcam not found — using standard cropping"))
     report(0.05)
 
     # 2) crop / compose
@@ -142,7 +145,7 @@ def render_clip(src: Path, clip: dict, work_dir: Path, out_path: Path, cfg: dict
             try:
                 points = face_path(src, start, dur, work_dir, ctx, crop_frac=crop_frac)
             except Exception as e:
-                ctx.log(f"Отслеживание лиц не удалось: {e}")
+                ctx.log(tr(f"Отслеживание лиц не удалось: {e}", f"Face tracking failed: {e}"))
                 points = None
         vf = crop_filter(src_w, src_h, out_w, out_h, points, dur, mode=mode)
 

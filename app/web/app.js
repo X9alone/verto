@@ -2,6 +2,7 @@
 (() => {
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const I18N = window.VERTO_I18N || { en: false, t: (ru, en) => ru };
 
   const state = { projects: [], clips: [], jobs: [], settings: {}, system: {}, presets: [], youtube: null };
   let currentStyle = "bold_white";
@@ -59,6 +60,12 @@
   const fmtAgo = (ts) => {
     if (!ts) return "";
     const d = Date.now() / 1000 - ts;
+    if (I18N.en) {
+      if (d < 60) return "just now";
+      if (d < 3600) return `${Math.floor(d / 60)} min ago`;
+      if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
+      return new Date(ts * 1000).toLocaleDateString("en-US");
+    }
     if (d < 60) return "только что";
     if (d < 3600) return `${Math.floor(d / 60)} мин назад`;
     if (d < 86400) return `${Math.floor(d / 3600)} ч назад`;
@@ -339,6 +346,12 @@
   // ---------------------------------------------------------------- AI trends
   function fmtViews(n) {
     n = Number(n) || 0;
+    if (I18N.en) {
+      if (n >= 1e9) return (n / 1e9).toFixed(1) + "B";
+      if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+      if (n >= 1e3) return Math.round(n / 1e3) + "K";
+      return String(n);
+    }
     if (n >= 1e9) return (n / 1e9).toFixed(1).replace(".", ",") + " млрд";
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(".", ",") + " млн";
     if (n >= 1e3) return Math.round(n / 1e3) + " тыс";
@@ -346,7 +359,15 @@
   }
 
   function fmtAge(h) {
-    if (h == null) return "н/д";
+    if (h == null) return I18N.en ? "n/a" : "н/д";
+    if (I18N.en) {
+      if (h < 1) return Math.max(1, Math.round(h * 60)) + " min";
+      if (h < 24) return Math.round(h) + " h";
+      const days = h / 24;
+      if (days < 30) return Math.round(days) + " d";
+      if (days < 365) return Math.round(days / 30) + " mo";
+      return (days / 365).toFixed(days < 730 ? 1 : 0) + " y";
+    }
     if (h < 1) return Math.max(1, Math.round(h * 60)) + " мин";
     if (h < 24) return Math.round(h) + " ч";
     const d = h / 24;
@@ -840,6 +861,11 @@
     if (n == null || n === "") return "";
     n = Number(n);
     if (!isFinite(n)) return "";
+    if (I18N.en) {
+      if (n >= 1e6) return (n / 1e6).toFixed(1).replace(".0", "") + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1).replace(".0", "") + "K";
+      return String(n);
+    }
     if (n >= 1e6) return (n / 1e6).toFixed(1).replace(".0", "") + " млн";
     if (n >= 1e3) return (n / 1e3).toFixed(1).replace(".0", "") + " тыс.";
     return String(n);

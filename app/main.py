@@ -22,6 +22,7 @@ from . import db
 from . import youtube
 from .config import (APP_DIR, DATA_DIR, WEB_DIR, ffmpeg_path, init_env, rclone_path,
                      settings)
+from .i18n import is_en, tr
 from .jobs import manager
 from .pipeline import cloud
 from .trends import analyzer as trends
@@ -31,7 +32,7 @@ from .pipeline.utils import CREATE_NO_WINDOW, media_info
 init_env()
 db.init()
 
-BUILD = "2026-12-04-render-8"
+BUILD = "2026-12-05-render-9"
 
 app = FastAPI(title="Verto", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -85,12 +86,14 @@ async def share_auth(request: Request, call_next):
                     request.state.shared_guest = True
                     if request.method not in {"GET", "HEAD", "OPTIONS"}:
                         return JSONResponse(
-                            {"detail": "Гостевой режим: только просмотр"},
+                            {"detail": tr("Гостевой режим: только просмотр",
+                                          "Guest mode: view only")},
                             status_code=403,
                         )
                     if request.url.path.startswith("/api/youtube/oauth/callback"):
                         return JSONResponse(
-                            {"detail": "Гостевой режим: только просмотр"},
+                            {"detail": tr("Гостевой режим: только просмотр",
+                                          "Guest mode: view only")},
                             status_code=403,
                         )
                 return await call_next(request)
@@ -98,7 +101,7 @@ async def share_auth(request: Request, call_next):
             pass
 
     return JSONResponse(
-        {"detail": "Введите пароль Verto"},
+        {"detail": tr("Введите пароль Verto", "Enter the Verto password")},
         status_code=401,
         headers={"WWW-Authenticate": 'Basic realm="Verto", charset="UTF-8"'},
     )
@@ -305,7 +308,7 @@ def api_state(request: Request):
 @app.get("/api/settings")
 def api_settings(request: Request):
     if _is_guest(request):
-        raise HTTPException(403, "Гостевой режим: только просмотр")
+        raise HTTPException(403, tr("Гостевой режим: только просмотр", "Guest mode: view only"))
     return {"settings": settings.all(), "presets": list(PRESETS.keys())}
 
 
@@ -322,7 +325,7 @@ async def api_settings_update(request: Request):
 @app.get("/api/system")
 def api_system(request: Request):
     if _is_guest(request):
-        raise HTTPException(403, "Гостевой режим: только просмотр")
+        raise HTTPException(403, tr("Гостевой режим: только просмотр", "Guest mode: view only"))
     return _system_info(force=True)
 
 
@@ -334,9 +337,11 @@ async def api_create_project(request: Request):
     path = (body.get("path") or "").strip()
     options = body.get("options") or {}
     if not url and not path:
-        raise HTTPException(400, "Укажите ссылку на видео или путь к файлу")
+        raise HTTPException(400, tr("Укажите ссылку на видео или путь к файлу",
+                                    "Provide a video link or a file path"))
     if url and not re.match(r"^https?://", url, re.I):
-        raise HTTPException(400, "Ссылка должна начинаться с http:// или https://")
+        raise HTTPException(400, tr("Ссылка должна начинаться с http:// или https://",
+                                    "The link must start with http:// or https://"))
 
     kind = "url" if url else "file"
     source = url or path
@@ -344,7 +349,7 @@ async def api_create_project(request: Request):
     if kind == "file":
         p = Path(source)
         if not p.exists():
-            raise HTTPException(400, f"Файл не найден: {source}")
+            raise HTTPException(400, tr(f"Файл не найден: {source}", f"File not found: {source}"))
         title = title or p.stem
     project = db.create_project(kind, source, title, options)
     job = db.create_job(project["id"], options)
@@ -393,7 +398,7 @@ def api_delete_project(pid: str):
 @app.get("/api/projects/{pid}/log")
 def api_project_log(pid: str, request: Request):
     if _is_guest(request):
-        raise HTTPException(403, "Гостевой режим: только просмотр")
+        raise HTTPException(403, tr("Гостевой режим: только просмотр", "Guest mode: view only"))
     work = settings.work_dir / pid
     p = work / "job.log"
     if not p.exists():
@@ -409,7 +414,7 @@ def api_project_log(pid: str, request: Request):
 @app.get("/api/jobs/{jid}/log")
 def api_job_log(jid: str, request: Request):
     if _is_guest(request):
-        raise HTTPException(403, "Гостевой режим: только просмотр")
+        raise HTTPException(403, tr("Гостевой режим: только просмотр", "Guest mode: view only"))
     job = db.get_job(jid)
     if not job:
         raise HTTPException(404, "not found")
@@ -614,7 +619,7 @@ def api_clip_upload(cid: str):
         raise HTTPException(404, "not found")
     remote = settings.get("cloud_remote")
     if not remote:
-        raise HTTPException(400, "Облако не настроено")
+        raise HTTPException(400, tr("Облако не настроено", "Cloud is not configured"))
     ok, msg = cloud.upload(Path(clip["path"]), remote, settings.get("cloud_path") or "ShortsForge")
     if ok:
         url = cloud.public_link(remote, settings.get("cloud_path") or "ShortsForge", Path(clip["path"]).name)
@@ -630,7 +635,8 @@ def api_clip_open(cid: str):
     if not clip:
         raise HTTPException(404, "not found")
     if not _reveal_in_file_manager(Path(clip["path"]), select=True):
-        return {"ok": False, "detail": "Открытие папки доступно только в локальном приложении"}
+        return {"ok": False, "detail": tr("Открытие папки доступно только в локальном приложении",
+                                          "Opening the folder is only available in the local app")}
     return {"ok": True}
 
 
@@ -670,7 +676,7 @@ async def api_youtube_client(request: Request):
     try:
         body = await request.json()
     except Exception:
-        raise HTTPException(400, "Некорректные данные")
+        raise HTTPException(400, tr("Некорректные данные", "Invalid data"))
     try:
         return youtube.save_client_config(body if isinstance(body, dict) else {})
     except youtube.YouTubeError as e:
@@ -681,11 +687,12 @@ async def api_youtube_client(request: Request):
 async def api_youtube_client_file(file: UploadFile = File(...)):
     raw = await file.read()
     if len(raw) > 512 * 1024:
-        raise HTTPException(400, "Файл ключей слишком большой")
+        raise HTTPException(400, tr("Файл ключей слишком большой", "The key file is too large"))
     try:
         data = json.loads(raw.decode("utf-8-sig"))
     except Exception:
-        raise HTTPException(400, "Не удалось прочитать JSON из файла")
+        raise HTTPException(400, tr("Не удалось прочитать JSON из файла",
+                                    "Could not read JSON from the file"))
     try:
         return youtube.save_client_config(data)
     except youtube.YouTubeError as e:
@@ -699,7 +706,8 @@ def api_youtube_connect():
     except youtube.YouTubeError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        raise HTTPException(500, f"Не удалось создать ссылку авторизации: {e}")
+        raise HTTPException(500, tr(f"Не удалось создать ссылку авторизации: {e}",
+                                    f"Could not create the authorization link: {e}"))
 
 
 def _youtube_result_page(ok: bool, title: str, message: str) -> HTMLResponse:
@@ -708,7 +716,7 @@ def _youtube_result_page(ok: bool, title: str, message: str) -> HTMLResponse:
     title = html_escape(title)
     message = html_escape(message)
     return HTMLResponse(f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
+<html lang="{'en' if is_en() else 'ru'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} — Verto</title>
 <style>
@@ -727,23 +735,24 @@ def _youtube_result_page(ok: bool, title: str, message: str) -> HTMLResponse:
   <div class="ico">{icon}</div>
   <h1>{title}</h1>
   <p>{message}</p>
-  <a href="/">Вернуться в Verto</a>
+  <a href="/">{tr("Вернуться в Verto", "Back to Verto")}</a>
 </div></body></html>""")
 
 
 @app.get("/api/youtube/oauth/callback")
 def api_youtube_callback(code: str = "", state: str = "", error: str = ""):
     if error:
-        return _youtube_result_page(False, "Доступ не выдан",
-                                    "Google вернул ошибку: " + error)
+        return _youtube_result_page(False, tr("Доступ не выдан", "Access denied"),
+                                    tr("Google вернул ошибку: ", "Google returned an error: ") + error)
     try:
         result = youtube.exchange_code(code, state)
         channel = result.get("channel") or {}
         name = channel.get("title") or "YouTube"
-        return _youtube_result_page(True, "Канал подключён",
-                                    f"Публикация включена для «{name}». Окно можно закрыть.")
+        return _youtube_result_page(True, tr("Канал подключён", "Channel connected"),
+                                    tr(f"Публикация включена для «{name}». Окно можно закрыть.",
+                                       f"Publishing is enabled for “{name}”. You can close this window."))
     except Exception as e:
-        return _youtube_result_page(False, "Не удалось подключить канал", str(e))
+        return _youtube_result_page(False, tr("Не удалось подключить канал", "Could not connect the channel"), str(e))
 
 
 @app.post("/api/youtube/disconnect")
@@ -773,19 +782,20 @@ async def api_cloud_check(request: Request):
 def api_cloud_config():
     rp = rclone_path()
     if not rp:
-        raise HTTPException(400, "rclone не найден")
+        raise HTTPException(400, tr("rclone не найден", "rclone not found"))
     try:
         subprocess.Popen(f'start "rclone config" cmd /k ""{rp}" config"', shell=True)
     except Exception as e:
         raise HTTPException(500, str(e))
-    return {"ok": True, "message": "Открыто окно настройки rclone. Добавьте облако и обновите страницу."}
+    return {"ok": True, "message": tr("Открыто окно настройки rclone. Добавьте облако и обновите страницу.",
+                                      "The rclone setup window is open. Add a cloud and refresh the page.")}
 
 
 @app.post("/api/cloud/sync")
 def api_cloud_sync():
     remote = settings.get("cloud_remote")
     if not remote:
-        raise HTTPException(400, "Облако не настроено")
+        raise HTTPException(400, tr("Облако не настроено", "Cloud is not configured"))
     uploaded, failed = 0, 0
     target = settings.get("cloud_path") or "ShortsForge"
     for c in db.list_clips(limit=800):
@@ -814,7 +824,8 @@ async def api_open_folder(request: Request):
     body = await request.json()
     target = body.get("path") or settings.get("library_dir")
     if not _reveal_in_file_manager(Path(target)):
-        return {"ok": False, "detail": "Открытие папки доступно только в локальном приложении"}
+        return {"ok": False, "detail": tr("Открытие папки доступно только в локальном приложении",
+                                          "Opening the folder is only available in the local app")}
     return {"ok": True}
 
 

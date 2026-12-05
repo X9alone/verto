@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from .config import DATA_DIR, settings
+from .i18n import is_en, tr
 
 REPORT_FILE = DATA_DIR / "trends_report.json"
 PERIOD_DAYS = 120
@@ -34,6 +35,19 @@ HEADERS = {
     ),
     "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
 }
+HEADERS_EN = {
+    **HEADERS,
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def _headers() -> dict:
+    return HEADERS_EN if is_en() else HEADERS
+
+
+def _lang_suffix() -> str:
+    """YouTube search locale: Russian market by default, US in English mode."""
+    return "&hl=en&gl=US" if is_en() else "&hl=ru&gl=RU"
 
 DEFAULT_QUERIES = [
     "смешные моменты", "приколы", "реакции стримеров", "летсплей",
@@ -109,6 +123,88 @@ TAG_ALIASES = {
     "отношения": "отношения", "relationships": "отношения",
 }
 
+# ----------------------------------------------------------------------
+# English market data used when app_language == "en".
+DEFAULT_QUERIES_EN = [
+    "funny moments", "pranks", "streamer reactions", "lets play",
+    "livestream", "Minecraft", "Brawl Stars", "Counter-Strike", "Dota 2",
+    "football", "boxing", "MMA", "cooking", "recipes", "life hacks",
+    "psychology", "self improvement", "motivation", "business", "finance",
+    "AI", "technology", "animals", "cats", "travel",
+    "vlog", "fitness", "music", "anime", "memes", "podcast",
+    "interview", "history", "science", "movies", "series", "cars",
+    "beauty", "makeup", "relationships", "study",
+]
+
+SOURCE_FORMAT_QUERIES_EN = [
+    "podcast", "interview", "livestream", "reaction", "vlog", "lets play",
+]
+
+SOURCE_HARD_BAD_EN = (
+    "for kids", "kids", "cartoon", "compilation", "all episodes", "karaoke",
+    "lyrics", "audiobook", "fairy tale", "nursery",
+)
+SOURCE_MEDIA_BAD_EN = (
+    "series", "movie", "trailer", "music video", "song", "music", "hits",
+    "remix", "mix", "album",
+)
+SOURCE_GOOD_EN = (
+    "podcast", "interview", "stream", "vlog", "reaction", "lets play",
+    "talk", "show", "debate", "review", "breakdown", "gameplay",
+    "challenge", "opinion", "story", "comment", "answering", "question",
+)
+
+GENERIC_TAGS_EN = {
+    "shorts", "short", "reels", "reel", "tiktok", "fyp", "foryou",
+    "foryoupage", "viral", "video", "youtube", "trend", "trending",
+    "subscribe", "like", "likes", "shortsfeed", "new", "premiere",
+    "shortvideo", "shortsvideo", "recommendations", "recommended",
+}
+
+TAG_ALIASES_EN = {
+    "meme": "memes", "memes": "memes", "memesdaily": "memes",
+    "funny": "humor", "humor": "humor", "comedy": "humor", "lol": "humor",
+    "cat": "cats", "cats": "cats", "kitten": "cats", "kittens": "cats",
+    "anime": "anime",
+    "recipe": "recipes", "recipes": "recipes", "cooking": "cooking",
+    "food": "cooking", "baking": "cooking",
+    "motivation": "motivation", "mindset": "motivation",
+    "travel": "travel", "traveling": "travel", "travelling": "travel",
+    "fitness": "fitness", "workout": "fitness", "gym": "fitness", "sport": "fitness",
+    "gaming": "gaming", "game": "gaming", "games": "gaming", "gamer": "gaming",
+    "animals": "animals", "animal": "animals", "pets": "animals",
+    "football": "football", "soccer": "football", "nfl": "football",
+    "music": "music", "song": "music",
+    "business": "business", "entrepreneur": "business",
+    "finance": "finance", "money": "finance", "investing": "finance",
+    "ai": "ai", "artificialintelligence": "ai", "chatgpt": "ai",
+    "psychology": "psychology", "mentalhealth": "psychology",
+    "lifehack": "lifehacks", "lifehacks": "lifehacks", "hacks": "lifehacks",
+    "vlog": "vlog", "vlogging": "vlog",
+    "makeup": "makeup", "beauty": "beauty", "skincare": "beauty",
+    "dance": "dance", "dancing": "dance",
+    "car": "cars", "cars": "cars", "automotive": "cars",
+    "movie": "movies", "movies": "movies", "film": "movies", "cinema": "movies",
+    "series": "series", "tvshow": "series", "netflix": "series",
+    "science": "science", "history": "history", "study": "study",
+    "relationships": "relationships", "dating": "relationships",
+    "technology": "technology", "tech": "technology", "gadgets": "technology",
+}
+
+
+def _default_queries() -> list[str]:
+    return DEFAULT_QUERIES_EN if is_en() else DEFAULT_QUERIES
+
+
+def _source_format_queries() -> list[str]:
+    return SOURCE_FORMAT_QUERIES_EN if is_en() else SOURCE_FORMAT_QUERIES
+
+
+def _source_words() -> tuple:
+    if is_en():
+        return SOURCE_HARD_BAD_EN, SOURCE_MEDIA_BAD_EN, SOURCE_GOOD_EN
+    return SOURCE_HARD_BAD, SOURCE_MEDIA_BAD, SOURCE_GOOD
+
 
 class _Canceled(Exception):
     pass
@@ -143,22 +239,23 @@ def _parse_age_hours(text: str) -> float | None:
     if "вчера" in s:
         return 24.0
     m = re.search(
-        r"(\d+)\s*(минут|мин|час|ч|дн|день|дня|недел|нед|месяц|мес|год|лет|г\.|л\.)",
+        r"(\d+)\s*(минут|мин|час|ч|дн|день|дня|недел|нед|месяц|мес|год|лет|г\.|л\.|"
+        r"minute|minutes|min|hour|hours|hr|hrs|day|days|week|weeks|month|months|year|years)",
         s,
     )
     if not m:
         return None
     n = int(m.group(1))
     unit = m.group(2)
-    if unit.startswith("мин"):
+    if unit.startswith("мин") or unit.startswith("min"):
         return n / 60
-    if unit in ("час", "ч"):
+    if unit in ("час", "ч", "hour", "hours", "hr", "hrs"):
         return float(n)
-    if unit in ("дн", "день", "дня"):
+    if unit in ("дн", "день", "дня", "day", "days"):
         return n * 24.0
-    if unit.startswith("нед"):
+    if unit.startswith("нед") or unit.startswith("week"):
         return n * 24 * 7
-    if unit.startswith("мес"):
+    if unit.startswith("мес") or unit.startswith("month"):
         return n * 24 * 30
     return n * 24 * 365
 
@@ -236,19 +333,33 @@ def _has_cyrillic(text: str) -> bool:
     return any("\u0400" <= ch <= "\u04FF" for ch in (text or ""))
 
 
+def _has_latin(text: str) -> bool:
+    return any(("a" <= ch <= "z") or ("A" <= ch <= "Z") for ch in (text or ""))
+
+
 def _clean_tags(title: str) -> list[str]:
+    generic = GENERIC_TAGS_EN if is_en() else GENERIC_TAGS
+    aliases = TAG_ALIASES_EN if is_en() else TAG_ALIASES
     tags = []
     for raw in re.findall(r"#([\w\u0400-\u04FF]+)", title or ""):
         tag = raw.lower().strip("_")
-        if len(tag) < 3 or tag in GENERIC_TAGS:
+        if len(tag) < 3 or tag in generic:
             continue
-        tag = TAG_ALIASES.get(tag, tag)
+        tag = aliases.get(tag, tag)
         if tag not in tags:
             tags.append(tag)
     return tags
 
 
 def _human_views(value: int) -> str:
+    if is_en():
+        if value >= 1_000_000_000:
+            return f"{value / 1_000_000_000:.1f}B"
+        if value >= 1_000_000:
+            return f"{value / 1_000_000:.1f}M"
+        if value >= 1_000:
+            return f"{value / 1_000:.0f}K"
+        return str(value)
     if value >= 1_000_000_000:
         return f"{value / 1_000_000_000:.1f}".replace(".", ",") + " млрд"
     if value >= 1_000_000:
@@ -287,11 +398,11 @@ def _fetch_query(query: str) -> list[dict]:
     url = (
         "https://www.youtube.com/results?search_query="
         + urllib.parse.quote(query)
-        + "&sp=EgIYAQ%3D%3D&hl=ru&gl=RU"
+        + "&sp=EgIYAQ%3D%3D" + _lang_suffix()
     )
     for attempt in range(2):
         try:
-            r = httpx.get(url, headers=HEADERS, timeout=25, follow_redirects=True)
+            r = httpx.get(url, headers=_headers(), timeout=25, follow_redirects=True)
             if r.status_code in (429, 500, 502, 503) and attempt == 0:
                 time.sleep(0.8)
                 continue
@@ -422,11 +533,11 @@ def _fetch_long_videos(query: str) -> list[dict]:
     url = (
         "https://www.youtube.com/results?search_query="
         + urllib.parse.quote(query)
-        + "&hl=ru&gl=RU"
+        + _lang_suffix()
     )
     for attempt in range(2):
         try:
-            r = httpx.get(url, headers=HEADERS, timeout=25, follow_redirects=True)
+            r = httpx.get(url, headers=_headers(), timeout=25, follow_redirects=True)
             if r.status_code in (429, 500, 502, 503) and attempt == 0:
                 time.sleep(0.8)
                 continue
@@ -442,11 +553,13 @@ def _fetch_long_videos(query: str) -> list[dict]:
 
 def _source_is_bad(v: dict) -> bool:
     """Kids' cartoons, compilations and lyrics are poor material for cutting."""
+    hard_bad, _media_bad, _good = _source_words()
     text = f"{v.get('title') or ''} {v.get('channel') or ''}".lower()
-    return any(word in text for word in SOURCE_HARD_BAD)
+    return any(word in text for word in hard_bad)
 
 
 def _source_score(v: dict) -> float:
+    hard_bad, media_bad, good = _source_words()
     views = float(v.get("views") or 0)
     age_days = (v.get("age_hours") or PERIOD_DAYS * 24) / 24
     duration = v.get("duration") or 0
@@ -459,13 +572,16 @@ def _source_score(v: dict) -> float:
     else:
         factor = 0.65
     text = f"{v.get('title') or ''} {v.get('channel') or ''}".lower()
-    if any(word in text for word in SOURCE_HARD_BAD):
+    if any(word in text for word in hard_bad):
         factor *= 0.05
-    if any(word in text for word in SOURCE_MEDIA_BAD):
+    if any(word in text for word in media_bad):
         factor *= 0.2
-    if any(word in text for word in SOURCE_GOOD):
+    if any(word in text for word in good):
         factor *= 1.3
-    if not _has_cyrillic(v.get("title") or ""):
+    if is_en():
+        if not _has_latin(v.get("title") or ""):
+            factor *= 0.5
+    elif not _has_cyrillic(v.get("title") or ""):
         factor *= 0.5
     return views * factor / (1 + age_days / 60)
 
@@ -486,7 +602,7 @@ def _fetch_author(video_id: str) -> tuple[str, str | None, str | None]:
         r = httpx.get(
             "https://www.youtube.com/oembed",
             params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
-            headers=HEADERS,
+            headers=_headers(),
             timeout=12,
         )
         if r.status_code == 200:
@@ -506,7 +622,7 @@ class TrendAnalyzer:
         self.state: dict[str, Any] = {
             "status": "idle",
             "stage": "idle",
-            "message": "Готов к анализу",
+            "message": tr("Готов к анализу", "Ready to analyze"),
             "progress": 0.0,
             "error": None,
             "started_at": None,
@@ -528,7 +644,7 @@ class TrendAnalyzer:
             self.state.update(
                 status="done",
                 stage="done",
-                message="Последний отчёт",
+                message=tr("Последний отчёт", "Latest report"),
                 progress=1.0,
                 finished_at=report.get("generated_at"),
                 stats=report.get("stats") or self.state["stats"],
@@ -569,14 +685,15 @@ class TrendAnalyzer:
             self.state.update(
                 status="running",
                 stage="collect",
-                message="Собираем Shorts из выдачи YouTube…",
+                message=tr("Собираем Shorts из выдачи YouTube…",
+                            "Collecting Shorts from YouTube search…"),
                 progress=0.02,
                 error=None,
                 started_at=time.time(),
                 finished_at=None,
                 stats={"videos": 0, "recent": 0, "queries": 0, "channels": 0, "sources": 0},
             )
-        chosen = [q for q in (queries or DEFAULT_QUERIES) if str(q).strip()] or DEFAULT_QUERIES
+        chosen = [q for q in (queries or _default_queries()) if str(q).strip()] or _default_queries()
         self._thread = threading.Thread(target=self._run, args=(chosen,), daemon=True)
         self._thread.start()
         return self.snapshot()
@@ -584,7 +701,7 @@ class TrendAnalyzer:
     def cancel(self) -> dict:
         with self._lock:
             if self.state["status"] == "running":
-                self.state.update(message="Останавливаем анализ…", stage="cancel")
+                self.state.update(message=tr("Останавливаем анализ…", "Stopping analysis…"), stage="cancel")
         self._cancel.set()
         return self.snapshot()
 
@@ -596,7 +713,7 @@ class TrendAnalyzer:
             self._set(
                 status="done",
                 stage="done",
-                message="Отчёт готов",
+                message=tr("Отчёт готов", "Report ready"),
                 progress=1.0,
                 finished_at=report.get("generated_at") or time.time(),
                 stats=report.get("stats") or {},
@@ -610,7 +727,7 @@ class TrendAnalyzer:
             self._set(
                 status="canceled",
                 stage="cancel",
-                message="Анализ отменён",
+                message=tr("Анализ отменён", "Analysis canceled"),
                 finished_at=time.time(),
                 stats=stats,
                 progress=1.0 if self.state.get("report") else 0.0,
@@ -622,7 +739,7 @@ class TrendAnalyzer:
             self._set(
                 status="error",
                 stage="error",
-                message="Не удалось собрать отчёт",
+                message=tr("Не удалось собрать отчёт", "Could not build the report"),
                 error=str(exc),
                 finished_at=time.time(),
                 stats=stats,
@@ -637,14 +754,17 @@ class TrendAnalyzer:
     def _analyze(self, queries: list[str]) -> dict:
         videos = self._collect(queries)
         if not videos:
-            raise RuntimeError(
-                "YouTube не вернул Shorts. Проверь интернет или попробуй ещё раз."
-            )
+            raise RuntimeError(tr(
+                "YouTube не вернул Shorts. Проверь интернет или попробуй ещё раз.",
+                "YouTube returned no Shorts. Check your connection or try again.",
+            ))
         self._check_cancel()
-        self._set(stage="enrich", message="Определяем каналы и авторов…", progress=0.62)
+        self._set(stage="enrich", message=tr("Определяем каналы и авторов…",
+                                            "Detecting channels and creators…"), progress=0.62)
         enriched = self._enrich(videos)
         self._check_cancel()
-        self._set(stage="aggregate", message="Считаем темы и каналы…", progress=0.78)
+        self._set(stage="aggregate", message=tr("Считаем темы и каналы…",
+                                               "Counting topics and channels…"), progress=0.78)
         data = self._aggregate(videos, enriched, queries)
         self._check_cancel()
         source_queries = self._pick_source_queries(data, queries)
@@ -652,7 +772,8 @@ class TrendAnalyzer:
         if len(sources) < 3:
             self._set(
                 stage="sources",
-                message="YouTube ограничил выдачу — подбираем видео через API…",
+                message=tr("YouTube ограничил выдачу — подбираем видео через API…",
+                           "YouTube limited the results — selecting videos via the API…"),
                 progress=0.85,
             )
             seen = {s["id"] for s in sources}
@@ -671,10 +792,11 @@ class TrendAnalyzer:
         data["stats"]["sources"] = len(sources)
         self._stats(sources=len(sources))
         self._check_cancel()
-        self._set(stage="llm", message="Пишем отчёт локальной моделью…", progress=0.86)
+        self._set(stage="llm", message=tr("Пишем отчёт локальной моделью…",
+                                         "Writing the report with the local model…"), progress=0.86)
         summary, analysis = self._write_report(data)
         self._check_cancel()
-        self._set(message="Собираем финальный отчёт…", progress=0.98)
+        self._set(message=tr("Собираем финальный отчёт…", "Assembling the final report…"), progress=0.98)
         generated_at = time.time()
         report = {
             "generated_at": generated_at,
@@ -696,7 +818,8 @@ class TrendAnalyzer:
     def _collect(self, queries: list[str]) -> list[dict]:
         total = len(queries)
         self._stats(queries=total)
-        self._set(message=f"Собираем Shorts: 0/{total} запросов", progress=0.05)
+        self._set(message=tr(f"Собираем Shorts: 0/{total} запросов",
+                             f"Collecting Shorts: 0/{total} queries"), progress=0.05)
         executor = ThreadPoolExecutor(max_workers=8)
         futures = {executor.submit(_fetch_query, q): q for q in queries}
         raw: list[dict] = []
@@ -718,7 +841,10 @@ class TrendAnalyzer:
                     done += 1
                     self._stats(videos=len(raw), queries=done)
                     self._set(
-                        message=f"Собираем Shorts: {done}/{total} запросов · {len(raw)} роликов",
+                        message=tr(
+                            f"Собираем Shorts: {done}/{total} запросов · {len(raw)} роликов",
+                            f"Collecting Shorts: {done}/{total} queries · {len(raw)} videos",
+                        ),
                         progress=0.05 + 0.52 * (done / max(1, total)),
                     )
         finally:
@@ -741,15 +867,20 @@ class TrendAnalyzer:
                 prev["sub"] = row["sub"]
 
         videos = list(merged.values())
-        # The app is Russian-language; keep Cyrillic titles so the report is
-        # about the local market. Fall back to everything if data is scarce.
-        cyr = [v for v in videos if _has_cyrillic(v.get("title") or "")]
-        if len(cyr) >= 40:
-            videos = cyr
+        # Keep the market matching the interface language: Cyrillic titles for
+        # the Russian version, Latin titles for the English one. Fall back to
+        # everything if the data is scarce.
+        if is_en():
+            local = [v for v in videos if not _has_cyrillic(v.get("title") or "")]
+        else:
+            local = [v for v in videos if _has_cyrillic(v.get("title") or "")]
+        if len(local) >= 40:
+            videos = local
         videos.sort(key=lambda v: (v.get("views") or 0), reverse=True)
         self._stats(videos=len(videos))
         if not videos:
-            raise RuntimeError("YouTube не вернул Shorts. Попробуй ещё раз чуть позже.")
+            raise RuntimeError(tr("YouTube не вернул Shorts. Попробуй ещё раз чуть позже.",
+                                  "YouTube returned no Shorts. Try again a little later."))
         return videos
 
     def _enrich(self, videos: list[dict]) -> dict[str, tuple[str | None, str | None]]:
@@ -771,7 +902,8 @@ class TrendAnalyzer:
 
         picked = sorted(pool, key=score, reverse=True)[:80]
         self._set(
-            message=f"Определяем каналы: 0/{len(picked)}",
+            message=tr(f"Определяем каналы: 0/{len(picked)}",
+                       f"Detecting channels: 0/{len(picked)}"),
             progress=0.63,
         )
         executor = ThreadPoolExecutor(max_workers=10)
@@ -793,7 +925,8 @@ class TrendAnalyzer:
                     if done % 4 == 0 or done == len(picked):
                         self._stats(channels=len({a for a, _ in authors.values() if a}))
                         self._set(
-                            message=f"Определяем каналы: {done}/{len(picked)}",
+                            message=tr(f"Определяем каналы: {done}/{len(picked)}",
+                                       f"Detecting channels: {done}/{len(picked)}"),
                             progress=0.63 + 0.14 * (done / max(1, len(picked))),
                         )
         finally:
@@ -817,7 +950,7 @@ class TrendAnalyzer:
         # interviews, streams, reactions etc. are much better raw material for
         # cutting than music compilations or kids' cartoons.
         out = ranked[:4]
-        for q in SOURCE_FORMAT_QUERIES:
+        for q in _source_format_queries():
             if q not in out:
                 out.append(q)
         return out[:8]
@@ -827,7 +960,8 @@ class TrendAnalyzer:
         if not queries:
             return []
         total = len(queries)
-        self._set(stage="sources", message=f"Ищем длинные видео: 0/{total}", progress=0.80)
+        self._set(stage="sources", message=tr(f"Ищем длинные видео: 0/{total}",
+                                             f"Finding long videos: 0/{total}"), progress=0.80)
         executor = ThreadPoolExecutor(max_workers=6)
         futures = {executor.submit(_fetch_long_videos, q): q for q in queries}
         merged: dict[str, dict] = {}
@@ -852,7 +986,8 @@ class TrendAnalyzer:
                             prev["views"] = max(prev.get("views") or 0, row.get("views") or 0)
                     done += 1
                     self._set(
-                        message=f"Ищем длинные видео: {done}/{total} · {len(merged)} найдено",
+                        message=tr(f"Ищем длинные видео: {done}/{total} · {len(merged)} найдено",
+                                   f"Finding long videos: {done}/{total} · {len(merged)} found"),
                         progress=0.80 + 0.05 * (done / max(1, total)),
                     )
         finally:
@@ -900,7 +1035,7 @@ class TrendAnalyzer:
             return []
         out: list[dict] = []
         now = time.time()
-        ordered = [q for q in SOURCE_FORMAT_QUERIES if q]
+        ordered = [q for q in _source_format_queries() if q]
         ordered += [q for q in queries if q not in ordered]
         passes: list[str | None] = [
             datetime.fromtimestamp(now - 365 * 24 * 3600, timezone.utc)
@@ -920,8 +1055,8 @@ class TrendAnalyzer:
                     videoDuration="medium",
                     maxResults=15,
                     order="viewCount",
-                    regionCode="RU",
-                    relevanceLanguage="ru",
+                    regionCode="US" if is_en() else "RU",
+                    relevanceLanguage="en" if is_en() else "ru",
                 )
                 if published_after:
                     params["publishedAfter"] = published_after
@@ -991,9 +1126,12 @@ class TrendAnalyzer:
                 continue
             merged.setdefault(item["id"], item)
         items = list(merged.values())
-        cyrillic = [v for v in items if _has_cyrillic(v.get("title") or "")]
-        if len(cyrillic) >= 5:
-            items = cyrillic
+        if is_en():
+            local = [v for v in items if not _has_cyrillic(v.get("title") or "")]
+        else:
+            local = [v for v in items if _has_cyrillic(v.get("title") or "")]
+        if len(local) >= 5:
+            items = local
         return sorted(items, key=_source_score, reverse=True)[:14]
 
     # ------------------------------------------------------------------
@@ -1037,14 +1175,16 @@ class TrendAnalyzer:
             item["examples"].sort(reverse=True)
             item["examples"] = _short([t for _, t in item["examples"]], 3)
             if item["recent"] >= 25 and item["views"] >= 20_000_000:
-                item["potential"] = "высокий"
+                item["potential"] = tr("высокий", "high")
             elif item["recent"] >= 8 or item["views"] >= 5_000_000:
-                item["potential"] = "средний"
+                item["potential"] = tr("средний", "medium")
             else:
-                item["potential"] = "низкий"
-            item["why"] = (
+                item["potential"] = tr("низкий", "low")
+            item["why"] = tr(
                 f"{item['recent']} свежих роликов и {_human_views(item['views'])} "
-                "просмотров: тема регулярно попадает в Shorts-полку."
+                "просмотров: тема регулярно попадает в Shorts-полку.",
+                f"{item['recent']} fresh videos and {_human_views(item['views'])} "
+                "views: the topic keeps hitting the Shorts shelf.",
             )
             topic_list.append(item)
         topic_list.sort(key=lambda t: (t["recent"], t["views"]), reverse=True)
@@ -1145,6 +1285,8 @@ class TrendAnalyzer:
             _, analysis = self._fallback_report(data)
         analysis = self._strip_heading(analysis, "Что происходит")
         analysis = self._strip_heading(analysis, "Что выкладывать")
+        analysis = self._strip_heading(analysis, "What's happening")
+        analysis = self._strip_heading(analysis, "What to post")
         return summary, analysis
 
     def _local_summary(self, data: dict) -> str:
@@ -1152,6 +1294,36 @@ class TrendAnalyzer:
         topics = data["topics"]
         creators = data["creators"]
         videos = data["videos"]
+        if is_en():
+            bits = ", ".join(
+                f"**#{t['name']}** ({t['recent']} fresh)" for t in topics[:5]
+            )
+            lines = [
+                f"Collected **{stats['videos']}** Shorts from **{stats['queries']}** "
+                f"niches in public YouTube search; **{stats['recent']}** of them are "
+                f"from the last {PERIOD_DAYS} days.",
+            ]
+            if bits:
+                lines.append(f"Top topics: {bits}.")
+            if creators:
+                names = ", ".join(c["name"] for c in creators[:4])
+                lines.append(f"Most frequent creators: {names}")
+            if videos:
+                top = videos[0]
+                lines.append(
+                    f"Loudest fresh video: “{_pretty_title(top['title'])}” — "
+                    f"{_human_views(top['views'])} views."
+                )
+            lines.append(
+                "Views are rounded from public YouTube search: this is a market "
+                "snapshot, not one channel's statistics."
+            )
+            if data.get("sources"):
+                lines.append(
+                    f"Selected **{len(data['sources'])}** long videos for cutting — "
+                    "they are in the “Videos to cut” block."
+                )
+            return "\n\n".join(lines)
         bits = ", ".join(
             f"**#{t['name']}** ({t['recent']} свежих)" for t in topics[:5]
         )
@@ -1190,6 +1362,67 @@ class TrendAnalyzer:
 
     def _prompt(self, data: dict) -> str:
         stats = data["stats"]
+        if is_en():
+            topics = [
+                {
+                    "topic": t["name"],
+                    "fresh": t["recent"],
+                    "total": t["count"],
+                    "views": _human_views(t["views"]),
+                    "examples": t["examples"][:2],
+                }
+                for t in data["topics"][:8]
+            ]
+            creators = [
+                {
+                    "channel": c["name"],
+                    "videos_in_sample": c["videos"],
+                    "total_views": _human_views(c["views"]),
+                    "best": _human_views(c["best"]),
+                    "example": c["title"][:80],
+                }
+                for c in data["creators"][:8]
+            ]
+            videos = [
+                {
+                    "title": v["title"][:90],
+                    "views": _human_views(v["views"]),
+                    "days_ago": round((v["age_hours"] or 0) / 24) if v["age_hours"] is not None else None,
+                    "channel": v["channel"],
+                    "niche": v["query"],
+                }
+                for v in data["videos"][:18]
+            ]
+            payload = {
+                "videos_collected": stats["videos"],
+                "fresh": stats["recent"],
+                "niches": stats["queries"],
+                "channels": stats["channels"],
+                "topics": topics,
+                "creators": creators,
+                "videos": videos,
+            }
+            return (
+                "You are a YouTube Shorts analyst and content strategist for an English-speaking "
+                "streamer who cuts long streams into short videos. Below is real data from public "
+                "YouTube search for the last months. Views are rounded.\n\n"
+                "Write a detailed Markdown report in English, strictly from this data. "
+                "The data covers the last 120 days; do not write “this month” or “today”. "
+                "Do not invent channels, videos or numbers that are not in the list. "
+                "Do not restate the statistics — they are already shown separately. Do not use tables.\n\n"
+                "Structure (headings are required):\n"
+                "## Why it works\n"
+                "4–6 bullets: psychology, hook, editing, length, delivery.\n"
+                "## What to post\n"
+                "6–8 concrete ideas for a clipper: idea, hook for the first 2 seconds, format, "
+                "why it will land. Rely on the topics and examples from the data.\n"
+                "## 7-day plan\n"
+                "7 bullets: day — what to publish.\n"
+                "## Hashtags\n"
+                "12–16 hashtags separated by spaces.\n\n"
+                "DATA:\n"
+                + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            )
         topics = [
             {
                 "тема": t["name"],
@@ -1280,7 +1513,8 @@ class TrendAnalyzer:
                         parts.append(chunk)
                         if len(parts) % 12 == 0:
                             self._set(
-                                message="Пишем отчёт локальной моделью…",
+                                message=tr("Пишем отчёт локальной моделью…",
+                                           "Writing the report with the local model…"),
                                 progress=min(0.97, 0.86 + len(parts) / 4000),
                             )
                     if event.get("done"):
@@ -1292,6 +1526,57 @@ class TrendAnalyzer:
         stats = data["stats"]
         topics = data["topics"]
         videos = data["videos"]
+        if is_en():
+            names = ", ".join("#" + t["name"] for t in topics[:4]) or "various topics"
+            lead = (
+                f"Over the last {PERIOD_DAYS} days I collected **{stats['videos']}** "
+                f"English-language Shorts from **{stats['queries']}** niches. "
+                f"Top topics: {names}. "
+            )
+            if videos:
+                top = videos[0]
+                lead += (
+                    f"Loudest fresh video: “{_pretty_title(top['title'], 80)}” — "
+                    f"{_human_views(top['views'])} views."
+                )
+            summary = "## What's happening\n" + lead + "\n\n### Why it works\n"
+            summary += (
+                "- A short hook in the first 1–2 seconds decides whether the viewer stays or swipes.\n"
+                "- Hits often promise a quick result, an emotion or an unexpected twist.\n"
+                "- One video = one idea: no long intros and no extra context.\n"
+                "- A vertical frame, a close-up and readable subtitles hold attention.\n"
+            )
+            if not data.get("llm_ok"):
+                summary += (
+                    "\n_The local model was unavailable, so below is an automatic "
+                    "summary of the collected data._\n"
+                )
+
+            analysis = "## What to post\n"
+            templates = [
+                ("Reaction to a hit", "take the most popular video from the top and react to it"),
+                ("Your own take on the format", "repeat the hit's mechanic, but with your face and context"),
+                ("Clip from a stream", "pick a moment where the emotion matches the top topic"),
+                ("Breakdown / before-after", "show the result in 15–20 seconds without filler"),
+                ("Roundup", "3 examples on the topic with quick cuts"),
+                ("Challenge", "try to repeat the top format and show your reaction"),
+            ]
+            for i, (title, idea) in enumerate(templates, 1):
+                topic = topics[(i - 1) % len(topics)] if topics else None
+                tag = "#" + topic["name"] if topic else "Shorts"
+                example = f" Inspiration example: “{topic['examples'][0][:70]}”." if topic and topic["examples"] else ""
+                analysis += (
+                    f"{i}. **{title}** ({tag}) — {idea}. "
+                    f"Hook: the first line/frame immediately promises emotion.{example}\n"
+                )
+            analysis += "\n## 7-day plan\n"
+            for day in range(1, 8):
+                topic = topics[(day - 1) % len(topics)] if topics else None
+                tag = f"#{topic['name']}" if topic else "Shorts"
+                analysis += f"- **Day {day}** — a video on {tag}: one hook, one idea, 20–35 seconds.\n"
+            analysis += "\n## Hashtags\n" + " ".join(data["hashtags"] or ["#shorts", "#fyp"]) + "\n"
+            return summary, analysis
+
         names = ", ".join("#" + t["name"] for t in topics[:4]) or "разные темы"
         lead = (
             f"За последние {PERIOD_DAYS} дней собрано **{stats['videos']}** русскоязычных "
@@ -1347,15 +1632,35 @@ class TrendAnalyzer:
         text = analysis.strip()
         # Cut off the model's plan/hashtags anywhere they start: it may run out
         # of tokens mid-sentence, and leaving a half-written day 7 looks broken.
-        text = re.split(r"#{1,3}\s*Хештеги", text, flags=re.I)[0].rstrip()
-        text = re.split(r"#{1,3}\s*План(?:\s+на\s+7\s+дней)?", text, flags=re.I)[0].rstrip()
-        if not re.search(r"#{1,3}\s*Что выкладывать", text, re.I):
+        text = re.split(r"#{1,3}\s*(?:Хештеги|Hashtags)", text, flags=re.I)[0].rstrip()
+        text = re.split(r"#{1,3}\s*(?:План(?:\s+на\s+7\s+дней)?|7[- ]day\s+plan)", text,
+                        flags=re.I)[0].rstrip()
+        if not re.search(r"#{1,3}\s*(?:Что выкладывать|What to post)", text, re.I):
             return self._fallback_report(data)[1]
-        tags = " ".join(data["hashtags"] or ["#shorts", "#рекомендации"])
-        return text + "\n\n" + self._local_plan(data) + "\n\n## Хештеги\n" + tags
+        fallback_tags = ["#shorts", "#fyp"] if is_en() else ["#shorts", "#рекомендации"]
+        tags = " ".join(data["hashtags"] or fallback_tags)
+        heading = "## Hashtags" if is_en() else "## Хештеги"
+        return text + "\n\n" + self._local_plan(data) + "\n\n" + heading + "\n" + tags
 
     def _local_plan(self, data: dict) -> str:
         topics = data["topics"]
+        if is_en():
+            ideas = [
+                "a reaction to the loudest video in the topic",
+                "your own version of the top format",
+                "a clip of a moment with a strong emotion",
+                "a “before / after” breakdown in 20 seconds",
+                "a roundup of three examples on the topic",
+                "a challenge: repeat the top format",
+                "weekly recap and the best video",
+            ]
+            lines = ["## 7-day plan"]
+            for day in range(1, 8):
+                topic = topics[(day - 1) % len(topics)] if topics else None
+                tag = f"#{topic['name']}" if topic else "Shorts"
+                idea = ideas[(day - 1) % len(ideas)]
+                lines.append(f"- **Day {day}** — {tag}: {idea}, 20–35 seconds.")
+            return "\n".join(lines)
         ideas = [
             "реакция на самый громкий ролик темы",
             "своя версия формата из топа",
@@ -1378,7 +1683,7 @@ class TrendAnalyzer:
         if text.startswith("```"):
             text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
             text = re.sub(r"\s*```$", "", text).strip()
-        marker = re.search(r"\n#{1,3}\s*Что выкладывать", text, re.I)
+        marker = re.search(r"\n#{1,3}\s*(?:Что выкладывать|What to post)", text, re.I)
         if marker:
             return text[: marker.start()].strip(), text[marker.start():].strip()
         # no clear split: keep the first part as the summary and derive ideas

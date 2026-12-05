@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import ffmpeg_path
+from ..i18n import tr
 from .utils import CREATE_NO_WINDOW, JobContext, watch_cancel
 
 
@@ -107,23 +108,25 @@ def audio_energy(src: Path, work_dir: Path, ctx: JobContext, step: float = 0.2,
         except Exception:
             pass
 
-    ctx.set(0.0, "analyze", "Анализ громкости…")
+    ctx.set(0.0, "analyze", tr("Анализ громкости…", "Analyzing loudness…"))
     rms: list[float] = []
     duration = 0.0
     if audio_path and Path(audio_path).exists():
         try:
             rms, duration = _wav_energy(Path(audio_path), step, ctx)
             if rms:
-                ctx.log(f"Громкость считаем из уже извлечённого аудио ({Path(audio_path).name})")
+                ctx.log(tr(f"Громкость считаем из уже извлечённого аудио ({Path(audio_path).name})",
+                           f"Measuring loudness from the extracted audio ({Path(audio_path).name})"))
         except Exception as e:
-            ctx.log(f"Не удалось прочитать извлечённое аудио ({e}); декодируем источник")
+            ctx.log(tr(f"Не удалось прочитать извлечённое аудио ({e}); декодируем источник",
+                       f"Could not read the extracted audio ({e}); decoding the source"))
             rms = []
     if not rms:
         rms, duration = _decode_energy(src, step, ctx)
 
     out = _finish_energy(rms, duration, step)
     cache.write_text(json.dumps(out), encoding="utf-8")
-    ctx.set(1.0, "analyze", "Громкость проанализирована")
+    ctx.set(1.0, "analyze", tr("Громкость проанализирована", "Loudness analyzed"))
     return out
 
 

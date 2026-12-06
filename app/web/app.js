@@ -358,8 +358,8 @@
     return String(n);
   }
 
-  function fmtAge(h) {
-    if (h == null) return I18N.en ? "n/a" : "н/д";
+  function fmtAge(h, fallback) {
+    if (h == null) return fallback || (I18N.en ? "n/a" : "н/д");
     if (I18N.en) {
       if (h < 1) return Math.max(1, Math.round(h * 60)) + " min";
       if (h < 24) return Math.round(h) + " h";
@@ -551,7 +551,7 @@
         <span class="tv-thumb"><img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'"><i>▶</i></span>
         <span class="tv-body">
           <b>${esc(v.title)}</b>
-          <span>${v.channel ? esc(v.channel) + " · " : ""}${fmtViews(v.views)} · ${fmtAge(v.age_hours)}</span>
+          <span>${v.channel ? esc(v.channel) + " · " : ""}${fmtViews(v.views)} · ${fmtAge(v.age_hours, rep.custom ? I18N.t("за неделю", "last week") : null)}</span>
         </span>
       </a>
     `).join("") || '<div class="empty">Пока нет свежих хитов</div>';
@@ -568,7 +568,7 @@
         </a>
         <div class="source-body">
           <b>${esc(v.title)}</b>
-          <span>${v.channel ? esc(v.channel) + " · " : ""}${fmtViews(v.views)} · ${fmtAge(v.age_hours)}</span>
+          <span>${v.channel ? esc(v.channel) + " · " : ""}${fmtViews(v.views)} · ${fmtAge(v.age_hours, rep.custom ? I18N.t("за неделю", "last week") : null)}</span>
           <div class="source-actions">
             <button class="btn sm primary" type="button" data-source-url="${esc(v.url)}">Взять в нарезку</button>
             <a class="btn sm ghost" href="${esc(v.url)}" target="_blank" rel="noopener">YouTube</a>

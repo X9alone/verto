@@ -434,13 +434,13 @@ def _pretty_title(text: str, limit: int = 90) -> str:
 
 # ----------------------------------------------------------------------
 # collection and aggregation
-def _fetch_query(query: str) -> list[dict]:
-    # The Shorts shelf returns "views · age" only for the default filter; the
-    # "this week" variant loses the date, so freshness is filtered after parsing.
+def _fetch_query(query: str, week: bool = False) -> list[dict]:
+    # EgQIAxgB = Shorts (<4 min) + uploaded this week; EgIYAQ== = Shorts only.
+    sp = "EgQIAxgB" if week else "EgIYAQ%3D%3D"
     url = (
         "https://www.youtube.com/results?search_query="
         + urllib.parse.quote(query)
-        + "&sp=EgIYAQ%3D%3D" + _lang_suffix()
+        + "&sp=" + sp + _lang_suffix()
     )
     for attempt in range(2):
         try:
@@ -904,7 +904,9 @@ class TrendAnalyzer:
         self._set(message=tr(f"Собираем Shorts: 0/{total} запросов",
                              f"Collecting Shorts: 0/{total} queries"), progress=0.05)
         executor = ThreadPoolExecutor(max_workers=8)
-        futures = {executor.submit(_fetch_query, q): q for q in queries}
+        futures = {
+            executor.submit(_fetch_query, q, week=self._custom): q for q in queries
+        }
         raw: list[dict] = []
         done = 0
         try:
@@ -964,15 +966,17 @@ class TrendAnalyzer:
         # results and drop older ones whenever enough fresh videos remain.
         if self._custom:
             cut = self._period() * 24
+            # The custom search uses YouTube's "uploaded this week" filter, so
+            # a missing date still means the video belongs to the period.
             fresh = [
                 v for v in videos
-                if v.get("age_hours") is not None and v["age_hours"] <= cut
+                if v.get("age_hours") is None or v["age_hours"] <= cut
             ]
             if len(fresh) >= 5:
                 videos = fresh
             videos.sort(
                 key=lambda v: (
-                    v.get("age_hours") is not None and v["age_hours"] <= cut,
+                    v.get("age_hours") is None or v["age_hours"] <= cut,
                     v.get("views") or 0,
                 ),
                 reverse=True,
@@ -1260,7 +1264,8 @@ class TrendAnalyzer:
         recent_cut = self._period() * 24
         recent = [
             v for v in videos
-            if v.get("age_hours") is not None and v["age_hours"] <= recent_cut
+            if (self._custom and v.get("age_hours") is None)
+            or (v.get("age_hours") is not None and v["age_hours"] <= recent_cut)
         ]
         if not self._custom and len(recent) < 60:
             recent = [
@@ -1366,7 +1371,8 @@ class TrendAnalyzer:
         pool = [v for v in recent if (v.get("views") or 0) >= 50_000] or recent
 
         def hot(v: dict) -> float:
-            age_days = (v.get("age_hours") or PERIOD_DAYS * 24) / 24
+            fallback_days = self._period() if self._custom else PERIOD_DAYS
+            age_days = (v.get("age_hours") or fallback_days * 24) / 24
             return (v.get("views") or 0) / (1 + age_days / 30)
 
         hot_videos = sorted(pool, key=hot, reverse=True)[:18]

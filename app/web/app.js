@@ -512,7 +512,12 @@
       rep.generated_at
         ? new Date(rep.generated_at * 1000).toLocaleString(I18N.en ? "en-US" : "ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
         : "",
-      rep.topic ? `тема: ${rep.topic} · ${rep.period_days || 7} дн.` : "",
+      rep.topic
+        ? I18N.t(
+            `тема: ${rep.topic} · ${rep.period_days || 7} дн.`,
+            `topic: ${rep.topic} · ${rep.period_days || 7} days`,
+          )
+        : "",
     ].filter(Boolean).join(" · ");
     if (rep.topic && !$("#trendKeywords").value) $("#trendKeywords").value = rep.topic;
     $("#trendSummary").innerHTML = mdToHtml(rep.summary || "");

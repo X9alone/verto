@@ -2732,6 +2732,33 @@ input[type="range"] {
   line-height: 1.62;
 }
 
+.trend-topic {
+  margin-top: 18px;
+  display: grid;
+  gap: 7px;
+  max-width: 560px;
+}
+
+.trend-topic-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.trend-topic input {
+  width: 100%;
+  min-height: 44px;
+  background: rgba(8, 10, 15, 0.72);
+}
+
+.trend-topic-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
 .trend-actions {
   margin-top: 22px;
   align-items: center;

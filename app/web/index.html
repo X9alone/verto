@@ -364,7 +364,12 @@
         <div class="trend-hero-copy">
           <p class="eyebrow"><span class="pulse"></span>YouTube Shorts · локальный ИИ</p>
           <h2 class="trend-head">Что заходит <span class="grad">прямо сейчас</span></h2>
-          <p class="trend-lead">Соберём свежие Shorts из 40 ниш, посчитаем темы, каналы и просмотры, подберём длинные ролики для нарезки, а локальная модель напишет разбор и план публикаций.</p>
+          <p class="trend-lead">Соберём свежие Shorts из 40 ниш или найдём самое популярное за неделю по твоей теме, посчитаем каналы и просмотры, подберём длинные ролики для нарезки, а локальная модель напишет разбор и план публикаций.</p>
+          <div class="trend-topic">
+            <label class="trend-topic-label" for="trendKeywords">Ключевые слова или тема</label>
+            <input type="text" id="trendKeywords" placeholder="Например: Fortnite, Minecraft, CS2" autocomplete="off">
+            <span class="trend-topic-hint" id="trendTopicHint">Пусто — общие тренды. С темой — самые популярные ролики и стримы за последнюю неделю.</span>
+          </div>
           <div class="btn-row trend-actions">
             <button class="btn primary" id="trendRun">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.7 4.6 4.6 1.7-4.6 1.7L12 15.8l-1.7-4.6L5.7 9.5l4.6-1.7z"/><path d="M18.4 14.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z"/></svg>
@@ -390,7 +395,7 @@
       <div class="empty trend-empty" id="trendEmpty">
         <span class="trend-empty-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5l5-5 3.2 3.2L20 7.4"/><path d="M15.4 7.4H20v4.6"/></svg></span>
         <b id="trendEmptyTitle">Отчёта пока нет</b>
-        <p id="trendEmptyText">Нажми «Анализировать Shorts» — соберём актуальную выдачу и покажем, какие темы и каналы растут.</p>
+        <p id="trendEmptyText">Нажми «Анализировать Shorts» или впиши тему — соберём актуальную выдачу и покажем, какие темы и каналы растут.</p>
       </div>
 
       <div class="trend-report hidden" id="trendReport">

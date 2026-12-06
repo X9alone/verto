@@ -32,7 +32,7 @@ from .pipeline.utils import CREATE_NO_WINDOW, media_info
 init_env()
 db.init()
 
-BUILD = "2026-12-05-render-9"
+BUILD = "2026-12-06-render-10"
 
 app = FastAPI(title="Verto", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -847,7 +847,8 @@ async def api_trends_run(request: Request):
         queries = [q.strip() for q in queries.split(",") if q.strip()]
     if not isinstance(queries, list):
         queries = None
-    return trends.start(queries)
+    period_days = body.get("period_days") if isinstance(body, dict) else None
+    return trends.start(queries, period_days=period_days)
 
 
 @app.post("/api/trends/cancel")

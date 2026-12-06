@@ -30,6 +30,12 @@
     "Готовые вертикальные клипы с субтитрами": "Ready vertical clips with subtitles",
     "Что сейчас заходит в YouTube Shorts и что выкладывать":
       "What's trending on YouTube Shorts and what to post",
+    "Соберём свежие Shorts из 40 ниш или найдём самое популярное за неделю по твоей теме, посчитаем каналы и просмотры, подберём длинные ролики для нарезки, а локальная модель напишет разбор и план публикаций.":
+      "We'll collect fresh Shorts from 40 niches or find the most popular videos of the week on your topic, count channels and views, select long videos to cut, and have the local model write the breakdown and posting plan.",
+    "Ключевые слова или тема": "Keywords or topic",
+    "Например: Fortnite, Minecraft, CS2": "For example: Fortnite, Minecraft, CS2",
+    "Пусто — общие тренды. С темой — самые популярные ролики и стримы за последнюю неделю.":
+      "Leave empty for general trends. With a topic — the most popular videos and streams of the last week.",
     "Модели, качество, облако, YouTube и AI": "Models, quality, cloud, YouTube and AI",
 
     // ---------- new project ----------
@@ -162,8 +168,8 @@
     "видео для нарезки": "videos to cut",
     "Собираем данные…": "Collecting data…",
     "Отчёта пока нет": "No report yet",
-    "Нажми «Анализировать Shorts» — соберём актуальную выдачу и покажем, какие темы и каналы растут.":
-      "Click “Analyze Shorts” — we'll collect the latest results and show which topics and channels are growing.",
+    "Нажми «Анализировать Shorts» или впиши тему — соберём актуальную выдачу и покажем, какие темы и каналы растут.":
+      "Click “Analyze Shorts” or enter a topic — we'll collect the latest results and show which topics and channels are growing.",
     "Что происходит": "What's happening",
     "Темы в топе": "Top topics",
     "по свежим Shorts": "by fresh Shorts",
@@ -450,6 +456,8 @@
     [/^(\d+) ниш$/, "$1 niches"],
     [/^(\d+) свежих$/, "$1 fresh"],
     [/^(\d+) Shorts$/, "$1 Shorts"],
+    [/^Ищем по теме: (.+) · последняя неделя$/, "Searching for: $1 · last week"],
+    [/^тема: (.+) · (\d+) дн\.$/, "topic: $1 · $2 days"],
   ];
 
   let lang = "ru";

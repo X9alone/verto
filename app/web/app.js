@@ -492,7 +492,7 @@
         text.textContent = "Данные не потеряны — можно запустить анализ заново в любой момент.";
       } else {
         title.textContent = "Отчёта пока нет";
-        text.textContent = "Нажми «Анализировать Shorts» — соберём актуальную выдачу и покажем, какие темы и каналы растут.";
+        text.textContent = "Нажми «Анализировать Shorts» или впиши тему — соберём актуальную выдачу и покажем, какие темы и каналы растут.";
       }
     }
 
@@ -508,9 +508,13 @@
     if (sig === trendSig) return;
     trendSig = sig;
 
-    $("#trendWhen").textContent = rep.generated_at
-      ? new Date(rep.generated_at * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-      : "";
+    $("#trendWhen").textContent = [
+      rep.generated_at
+        ? new Date(rep.generated_at * 1000).toLocaleString(I18N.en ? "en-US" : "ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+        : "",
+      rep.topic ? `тема: ${rep.topic} · ${rep.period_days || 7} дн.` : "",
+    ].filter(Boolean).join(" · ");
+    if (rep.topic && !$("#trendKeywords").value) $("#trendKeywords").value = rep.topic;
     $("#trendSummary").innerHTML = mdToHtml(rep.summary || "");
     $("#trendAnalysis").innerHTML = mdToHtml(rep.analysis || "");
     $("#trendCreatorsHint").textContent = `${rep.stats?.channels || 0} каналов в выборке`;
@@ -1345,10 +1349,19 @@
     $$(".nav-item").forEach((b) => (b.onclick = () => go(b.dataset.page)));
     $("#trendRun").onclick = async () => {
       const btn = $("#trendRun");
+      const raw = ($("#trendKeywords").value || "").trim();
+      const queries = raw.split(/[,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
       btn.disabled = true;
       try {
-        await api("/api/trends/run", { method: "POST", body: JSON.stringify({}) });
-        toast("Собираем Shorts и готовим отчёт…");
+        const body = queries.length ? { queries, period_days: 7 } : {};
+        try {
+          if (queries.length) localStorage.setItem("verto_trend_topic", queries.join(", "));
+          else localStorage.removeItem("verto_trend_topic");
+        } catch (e) {}
+        await api("/api/trends/run", { method: "POST", body: JSON.stringify(body) });
+        toast(queries.length
+          ? `Ищем по теме: ${queries.join(", ")} · последняя неделя`
+          : "Собираем Shorts и готовим отчёт…");
         await loadTrends();
         startTrendPolling();
       } catch (e) {
@@ -1356,6 +1369,16 @@
         btn.disabled = false;
       }
     };
+    $("#trendKeywords").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        $("#trendRun").click();
+      }
+    };
+    try {
+      const savedTopic = localStorage.getItem("verto_trend_topic");
+      if (savedTopic && !$("#trendKeywords").value) $("#trendKeywords").value = savedTopic;
+    } catch (e) {}
     $("#trendCancel").onclick = async () => {
       try {
         await api("/api/trends/cancel", { method: "POST" });

@@ -23,6 +23,72 @@ from .pipeline.transcribe import load_transcript, transcribe
 from .pipeline.utils import Canceled, JobContext, media_info, release_memory, safe_filename
 
 
+class _CloudUploader:
+    """Serial background uploads so a slow cloud never blocks rendering."""
+
+    def __init__(self) -> None:
+        self._q: queue.Queue[tuple] = queue.Queue()
+        self._pending: set[str] = set()
+        self._lock = threading.Lock()
+        threading.Thread(target=self._loop, name="cloud-upload", daemon=True).start()
+
+    def submit(self, clip_id: str, path: Path, remote: str, remote_dir: str,
+               delete_after: bool, log_path: Path | None) -> None:
+        with self._lock:
+            if clip_id in self._pending:
+                return
+            self._pending.add(clip_id)
+        try:
+            db.update_clip(clip_id, cloud_status="queued")
+        except Exception:
+            pass
+        self._q.put((clip_id, Path(path), remote, remote_dir, bool(delete_after), log_path))
+
+    def _log(self, log_path: Path | None, message: str) -> None:
+        if not log_path:
+            return
+        try:
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write(f"[{time.strftime('%H:%M:%S')}] {message}\n")
+        except Exception:
+            pass
+
+    def _loop(self) -> None:
+        while True:
+            clip_id, path, remote, remote_dir, delete_after, log_path = self._q.get()
+            try:
+                self._log(log_path, tr(
+                    f"Загрузка в облако: {remote}:{remote_dir}",
+                    f"Uploading to the cloud: {remote}:{remote_dir}"))
+                ok, msg = cloud.upload(path, remote, remote_dir, ctx=None,
+                                       delete_after=delete_after, timeout=1800)
+                if ok:
+                    url = cloud.public_link(remote, remote_dir, path.name)
+                    db.update_clip(clip_id, cloud_status="uploaded", cloud_url=url)
+                    self._log(log_path, tr("Клип загружен в облако",
+                                           "Clip uploaded to the cloud"))
+                else:
+                    db.update_clip(clip_id, cloud_status="error")
+                    self._log(log_path, tr(
+                        f"Облако: клип остался локально — {msg}",
+                        f"Cloud: clip kept locally — {msg}"))
+            except Exception as e:
+                try:
+                    db.update_clip(clip_id, cloud_status="error")
+                except Exception:
+                    pass
+                self._log(log_path, tr(
+                    f"Облако: клип остался локально — {e}",
+                    f"Cloud: clip kept locally — {e}"))
+            finally:
+                with self._lock:
+                    self._pending.discard(clip_id)
+                self._q.task_done()
+
+
+cloud_uploader = _CloudUploader()
+
+
 class JobManager:
     def __init__(self):
         self.q: queue.Queue[str] = queue.Queue()
@@ -281,15 +347,14 @@ class JobManager:
         def upload_cloud(rec: dict, path: Path) -> None:
             if not (cfg.get("cloud_enabled") and cfg.get("cloud_remote")):
                 return
-            ok, info_msg = cloud.upload(path, cfg["cloud_remote"], cfg.get("cloud_path") or "ShortsForge",
-                                        ctx, delete_after=bool(cfg.get("cloud_delete_local")))
-            if ok:
-                url = cloud.public_link(cfg["cloud_remote"], cfg.get("cloud_path") or "ShortsForge", path.name)
-                db.update_clip(rec["id"], cloud_status="uploaded", cloud_url=url)
-            else:
-                db.update_clip(rec["id"], cloud_status="error")
-                ctx.log(tr(f"Облако: ошибка загрузки — {info_msg}",
-                           f"Cloud: upload failed — {info_msg}"))
+            cloud_uploader.submit(
+                rec["id"],
+                path,
+                cfg["cloud_remote"],
+                cfg.get("cloud_path") or "ShortsForge",
+                bool(cfg.get("cloud_delete_local")),
+                ctx.log_path,
+            )
 
         n = len(plan)
         for i, clip in enumerate(plan):

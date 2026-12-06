@@ -41,22 +41,36 @@ def check_remote(remote: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def upload(path: Path, remote: str, remote_dir: str, ctx=None, delete_after: bool = False) -> tuple[bool, str]:
+def upload(path: Path, remote: str, remote_dir: str, ctx=None, delete_after: bool = False,
+           timeout: float = 300) -> tuple[bool, str]:
     rp = rclone_path()
     if not rp:
         return False, tr("rclone не найден", "rclone not found")
     target = f"{remote}:{remote_dir.strip('/')}"
-    cmd = [rp, "copy", str(path), target, "--stats", "0", "--retries", "3", "--low-level-retries", "10"]
+    # A clip is tens of megabytes, so a healthy upload finishes in seconds or
+    # minutes. The idle timeouts stop a stalled connection from hanging, and the
+    # caller decides how long a background upload may take.
+    cmd = [
+        rp, "copy", str(path), target,
+        "--stats", "0",
+        "--retries", "2",
+        "--low-level-retries", "4",
+        "--timeout", "120s",
+        "--contimeout", "30s",
+    ]
     if ctx:
         ctx.log(tr(f"Загрузка в облако: {target}", f"Uploading to the cloud: {target}"))
         # route through JobContext so a cancel aborts the rclone process
-        res = ctx.run(cmd, timeout=1800, check=False)
+        try:
+            res = ctx.run(cmd, timeout=timeout, check=False)
+        except Exception as e:
+            return False, str(e)
         if res.returncode != 0:
             return False, (res.stdout or tr("Ошибка загрузки", "Upload error"))[-500:]
     else:
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 creationflags=CREATE_NO_WINDOW, timeout=1800)
+                                 creationflags=CREATE_NO_WINDOW, timeout=timeout)
         except Exception as e:
             return False, str(e)
         if out.returncode != 0:

@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from .config import DATA_DIR, settings
+from .hashtags import build_hashtags, clean_name, make_tag, topic_formats
 from .i18n import is_en, tr
 
 REPORT_FILE = DATA_DIR / "trends_report.json"
@@ -373,6 +374,12 @@ def _has_cyrillic(text: str) -> bool:
     return any("\u0400" <= ch <= "\u04FF" for ch in (text or ""))
 
 
+def _topic_tag(name: str) -> str:
+    """A safe ``#tag`` for prose; never empty because a topic is already valid."""
+    lang = "en" if is_en() else "ru"
+    return make_tag(name, lang) or ("#Shorts" if lang == "en" else "#шортс")
+
+
 def _has_latin(text: str) -> bool:
     return any(("a" <= ch <= "z") or ("A" <= ch <= "Z") for ch in (text or ""))
 
@@ -380,14 +387,16 @@ def _has_latin(text: str) -> bool:
 def _clean_tags(title: str) -> list[str]:
     generic = GENERIC_TAGS_EN if is_en() else GENERIC_TAGS
     aliases = TAG_ALIASES_EN if is_en() else TAG_ALIASES
-    tags = []
+    lang = "en" if is_en() else "ru"
+    tags: list[str] = []
     for raw in re.findall(r"#([\w\u0400-\u04FF]+)", title or ""):
         tag = raw.lower().strip("_")
         if len(tag) < 3 or tag in generic:
             continue
         tag = aliases.get(tag, tag)
-        if tag not in tags:
-            tags.append(tag)
+        clean = clean_name(tag, lang)
+        if clean and clean not in tags:
+            tags.append(clean)
     return tags
 
 
@@ -1393,7 +1402,15 @@ class TrendAnalyzer:
                 }
             )
 
-        hashtags = ["#" + t["name"] for t in topic_list[:14]]
+        lang = "en" if is_en() else "ru"
+        seeds = ([self._topic] if self._topic else []) + [t["name"] for t in topic_list]
+        hashtags: list[str] = []
+        for tag in (build_hashtags(seeds, lang=lang, limit=6)
+                    + topic_formats(seeds, videos, lang=lang, limit=4)):
+            if tag and tag not in hashtags:
+                hashtags.append(tag)
+        if "#Shorts" not in hashtags:
+            hashtags.append("#Shorts")
         stats = {
             "videos": len(videos),
             "recent": len(recent),
@@ -1453,7 +1470,7 @@ class TrendAnalyzer:
         topic = str(data.get("topic") or "").strip()
         if is_en():
             bits = ", ".join(
-                f"**#{t['name']}** ({t['recent']} fresh)" for t in topics[:5]
+                f"**{_topic_tag(t['name'])}** ({t['recent']} fresh)" for t in topics[:5]
             )
             if topic:
                 lead = (
@@ -1490,7 +1507,7 @@ class TrendAnalyzer:
                 )
             return "\n\n".join(lines)
         bits = ", ".join(
-            f"**#{t['name']}** ({t['recent']} свежих)" for t in topics[:5]
+            f"**{_topic_tag(t['name'])}** ({t['recent']} свежих)" for t in topics[:5]
         )
         if topic:
             lead = (
@@ -1605,7 +1622,7 @@ class TrendAnalyzer:
                 "## 7-day plan\n"
                 "7 bullets: day — what to publish.\n"
                 "## Hashtags\n"
-                "12–16 hashtags separated by spaces.\n\n"
+                "8–10 hashtags separated by spaces, each one or two words.\n\n"
                 "DATA:\n"
                 + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             )
@@ -1668,7 +1685,7 @@ class TrendAnalyzer:
             "## План на 7 дней\n"
             "7 пунктов: день — что публиковать.\n"
             "## Хештеги\n"
-            "12–16 хештегов через пробел.\n\n"
+            "8–10 хештегов через пробел, каждый — одно или два слова.\n\n"
             "ДАННЫЕ:\n"
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         )
@@ -1718,7 +1735,7 @@ class TrendAnalyzer:
         period = int(data.get("period_days") or PERIOD_DAYS)
         topic = str(data.get("topic") or "").strip()
         if is_en():
-            names = ", ".join("#" + t["name"] for t in topics[:4]) or "various topics"
+            names = ", ".join(_topic_tag(t["name"]) for t in topics[:4]) or "various topics"
             if topic:
                 lead = (
                     f"Over the last {period} days I collected **{stats['videos']}** "
@@ -1761,7 +1778,7 @@ class TrendAnalyzer:
             ]
             for i, (title, idea) in enumerate(templates, 1):
                 topic = topics[(i - 1) % len(topics)] if topics else None
-                tag = "#" + topic["name"] if topic else "Shorts"
+                tag = _topic_tag(topic["name"]) if topic else "Shorts"
                 example = f" Inspiration example: “{topic['examples'][0][:70]}”." if topic and topic["examples"] else ""
                 analysis += (
                     f"{i}. **{title}** ({tag}) — {idea}. "
@@ -1770,12 +1787,12 @@ class TrendAnalyzer:
             analysis += "\n## 7-day plan\n"
             for day in range(1, 8):
                 topic = topics[(day - 1) % len(topics)] if topics else None
-                tag = f"#{topic['name']}" if topic else "Shorts"
+                tag = _topic_tag(topic["name"]) if topic else "Shorts"
                 analysis += f"- **Day {day}** — a video on {tag}: one hook, one idea, 20–35 seconds.\n"
-            analysis += "\n## Hashtags\n" + " ".join(data["hashtags"] or ["#shorts", "#fyp"]) + "\n"
+            analysis += "\n## Hashtags\n" + " ".join(data["hashtags"] or ["#Shorts"]) + "\n"
             return summary, analysis
 
-        names = ", ".join("#" + t["name"] for t in topics[:4]) or "разные темы"
+        names = ", ".join(_topic_tag(t["name"]) for t in topics[:4]) or "разные темы"
         if topic:
             lead = (
                 f"По теме **{topic}** за последние {period} дней собрано "
@@ -1817,7 +1834,7 @@ class TrendAnalyzer:
         ]
         for i, (title, idea) in enumerate(templates, 1):
             topic = topics[(i - 1) % len(topics)] if topics else None
-            tag = "#" + topic["name"] if topic else "Shorts"
+            tag = _topic_tag(topic["name"]) if topic else "Shorts"
             example = f" Пример для вдохновения: «{topic['examples'][0][:70]}»." if topic and topic["examples"] else ""
             analysis += (
                 f"{i}. **{title}** ({tag}) — {idea}. "
@@ -1826,9 +1843,9 @@ class TrendAnalyzer:
         analysis += "\n## План на 7 дней\n"
         for day in range(1, 8):
             topic = topics[(day - 1) % len(topics)] if topics else None
-            tag = f"#{topic['name']}" if topic else "Shorts"
+            tag = _topic_tag(topic["name"]) if topic else "Shorts"
             analysis += f"- **День {day}** — ролик в теме {tag}: один хук, один смысл, 20–35 секунд.\n"
-        analysis += "\n## Хештеги\n" + " ".join(data["hashtags"] or ["#shorts", "#рекомендации"]) + "\n"
+        analysis += "\n## Хештеги\n" + " ".join(data["hashtags"] or ["#шортс"]) + "\n"
         return summary, analysis
 
     def _clean_analysis(self, analysis: str, data: dict) -> str:
@@ -1842,7 +1859,7 @@ class TrendAnalyzer:
                         flags=re.I)[0].rstrip()
         if not re.search(r"#{1,3}\s*(?:Что выкладывать|What to post)", text, re.I):
             return self._fallback_report(data)[1]
-        fallback_tags = ["#shorts", "#fyp"] if is_en() else ["#shorts", "#рекомендации"]
+        fallback_tags = ["#Shorts"] if is_en() else ["#шортс"]
         tags = " ".join(data["hashtags"] or fallback_tags)
         heading = "## Hashtags" if is_en() else "## Хештеги"
         return text + "\n\n" + self._local_plan(data) + "\n\n" + heading + "\n" + tags
@@ -1862,7 +1879,7 @@ class TrendAnalyzer:
             lines = ["## 7-day plan"]
             for day in range(1, 8):
                 topic = topics[(day - 1) % len(topics)] if topics else None
-                tag = f"#{topic['name']}" if topic else "Shorts"
+                tag = _topic_tag(topic["name"]) if topic else "Shorts"
                 idea = ideas[(day - 1) % len(ideas)]
                 lines.append(f"- **Day {day}** — {tag}: {idea}, 20–35 seconds.")
             return "\n".join(lines)
@@ -1878,7 +1895,7 @@ class TrendAnalyzer:
         lines = ["## План на 7 дней"]
         for day in range(1, 8):
             topic = topics[(day - 1) % len(topics)] if topics else None
-            tag = f"#{topic['name']}" if topic else "Shorts"
+            tag = _topic_tag(topic["name"]) if topic else "Shorts"
             idea = ideas[(day - 1) % len(ideas)]
             lines.append(f"- **День {day}** — {tag}: {idea}, 20–35 секунд.")
         return "\n".join(lines)

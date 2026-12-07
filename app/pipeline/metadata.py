@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 
+from ..hashtags import FORMAT_WORDS_EN, FORMAT_WORDS_RU, build_hashtags
 from ..i18n import tr
 
 _STOP = {
@@ -158,21 +159,69 @@ def base_tags(cfg: dict) -> list[str]:
     return _base_tags(cfg)
 
 
-def _hashtag(word: str) -> str:
-    return "#" + re.sub(r"[^\wА-Яа-яЁё]", "", word, flags=re.UNICODE).lower()
+def _strip_hashtags(text: str) -> str:
+    """Drop any hashtag block the model wrote, so we can add a clean one."""
+    text = re.sub(r"(?<!\w)#[\w\u0400-\u04FF]+", " ", str(text or ""))
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line).strip(" \n,;—-")
 
 
-def _append_hashtags(description: str, hashtags: list[str]) -> str:
-    clean = []
-    for value in hashtags:
-        tag = _hashtag(str(value).lstrip("#"))
-        if len(tag) > 2 and tag not in clean:
-            clean.append(tag)
+def _append_hashtags(description: str, hashtags: list[str], lang: str = "ru") -> str:
+    description = _strip_hashtags(description)
+    clean = build_hashtags(hashtags, lang=lang, limit=5)
     if clean:
-        description = description.rstrip() + "\n\n" + " ".join(clean[:6])
+        description = description.rstrip() + "\n\n" + " ".join(clean)
     if "#shorts" not in description.lower():
         description = description.rstrip() + "\n\n#shorts"
     return description.strip()
+
+
+def _phrases(text: str, limit: int = 5) -> list[str]:
+    """Adjacent word pairs from a title: they carry the actual topic."""
+    out: list[str] = []
+    for segment in re.split(r"[,:;|/—–()\[\]!?]+", text or ""):
+        words = [_w for _w in _WORD_RE.findall(segment) if len(_w) >= 3]
+        for first, second in zip(words, words[1:]):
+            if first.lower() in _STOP or second.lower() in _STOP:
+                continue
+            pair = f"{first} {second}"
+            if pair not in out:
+                out.append(pair)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def _topic_token(text: str, latin_only: bool = False) -> str:
+    words = [w for w in _WORD_RE.findall(text or "")
+             if len(w) >= 3 and w.lower() not in _STOP and not w.isdigit()]
+    if latin_only:
+        words = [w for w in words if re.fullmatch(r"[A-Za-z0-9\-]+", w)]
+    return max(words, key=len) if words else ""
+
+
+def _format_hints(text: str, lang: str) -> list[str]:
+    low = " " + (text or "").lower() + " "
+    formats = FORMAT_WORDS_EN if lang == "en" else FORMAT_WORDS_RU
+    return [f for f in formats if re.search(rf"(?<!\w){re.escape(f)}(?!\w)", low)]
+
+
+def _clip_hashtags(text: str, title: str, project_title: str, lang: str) -> list[str]:
+    """Build 3–5 readable tags from the clip title and its transcript."""
+    latin_only = lang == "en"
+    topic = _topic_token(project_title, latin_only) or _topic_token(title, latin_only)
+    formats = _format_hints(f"{title} {text}", lang)
+    candidates: list[str] = []
+    if topic:
+        candidates.append(topic)
+        for fmt in formats[:2]:
+            candidates.append(f"{topic} {fmt}")
+    candidates.extend(_phrases(project_title, 3))
+    candidates.extend(_phrases(title, 3))
+    candidates.extend(_keywords(project_title, 3, latin_only=latin_only))
+    candidates.extend(_keywords(title, 4, latin_only=latin_only))
+    candidates.extend(_keywords(text, 8, latin_only=latin_only))
+    return build_hashtags(candidates, lang=lang, limit=5)
 
 
 def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
@@ -192,7 +241,7 @@ def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
             _keywords(title, 6, latin_only=True) + _keywords(body, 12, latin_only=True)
         )[:12]
         tags = _dedupe(_base_tags(cfg) + keywords)[:24]
-        hashtags = [_hashtag(w) for w in (keywords[:5] or EN_BASE_TAGS[1:4])]
+        hashtags = _clip_hashtags(body, title, project_title, "en")
 
         parts = [summary]
         source = str(project_title or "").strip()
@@ -200,8 +249,8 @@ def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
             parts.append(f"From the stream «{_shorten(source, 90)}».")
         if "subscrib" not in summary.lower():
             parts.append("Subscribe for more clips.")
-        description = _append_hashtags("\n\n".join(parts), hashtags)
-        return {"description": description[:4900], "tags": tags}
+        description = _append_hashtags("\n\n".join(parts), hashtags, "en")
+        return {"description": description[:4900], "tags": tags, "hashtags": hashtags}
 
     if not summary:
         summary = title or "Новый короткий клип со стрима."
@@ -210,7 +259,7 @@ def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
     # they describe the clip better than the most frequent filler in speech.
     keywords = _dedupe(_keywords(title, 6) + _keywords(body, 12))[:12]
     tags = _dedupe(_base_tags(cfg) + keywords)[:24]
-    hashtags = [_hashtag(w) for w in keywords[:5]]
+    hashtags = _clip_hashtags(body, title, project_title, "ru")
 
     parts = [summary]
     source = str(project_title or "").strip()
@@ -218,8 +267,8 @@ def _heuristic(text: str, title: str, project_title: str, cfg: dict) -> dict:
         parts.append(f"Из стрима «{_shorten(source, 90)}».")
     if "подпис" not in summary.lower():
         parts.append("Подписывайся, чтобы не пропустить новые клипы.")
-    description = _append_hashtags("\n\n".join(parts), hashtags)
-    return {"description": description[:4900], "tags": tags}
+    description = _append_hashtags("\n\n".join(parts), hashtags, "ru")
+    return {"description": description[:4900], "tags": tags, "hashtags": hashtags}
 
 
 def _ollama_json(cfg: dict, prompt: str, timeout: float = 75.0) -> dict | None:
@@ -265,7 +314,8 @@ def _llm(text: str, title: str, project_title: str, cfg: dict) -> dict | None:
             "- description: 2–4 sentences (up to 500 characters), on the topic, with a "
             "light call to watch to the end or subscribe;\n"
             "- tags: 8–12 short topical tags in English, no #;\n"
-            "- hashtags: 3–5 short topical hashtags in English, no #.\n"
+            "- hashtags: 3–5 short topical hashtags in English, no #, each one word "
+            "or two words in CamelCase, never a long phrase.\n"
             'Reply strictly in JSON: {"title": "...", "description": "...", '
             '"tags": ["..."], "hashtags": ["..."]}\n\n'
             f"Title: {title or 'stream fragment'}\n"
@@ -280,7 +330,8 @@ def _llm(text: str, title: str, project_title: str, cfg: dict) -> dict | None:
             "- description: 2–4 предложения (до 500 символов), по сути фрагмента, с лёгким призывом "
             "досмотреть или подписаться;\n"
             "- tags: 8–12 коротких тегов по теме (можно русские и английские), без решётки;\n"
-            "- hashtags: 3–5 коротких хэштегов по теме, без решётки.\n"
+            "- hashtags: 3–5 коротких хэштегов по теме, без решётки; каждый — одно слово "
+            "или два слова слитно, без длинных фраз.\n"
             'Ответ строго в JSON: {"description": "...", "tags": ["..."], "hashtags": ["..."]}\n\n'
             f"Заголовок: {title or 'фрагмент стрима'}\n"
             f"Стрим: {project_title or 'неизвестно'}\n"
@@ -296,6 +347,12 @@ def _llm(text: str, title: str, project_title: str, cfg: dict) -> dict | None:
     raw_hashtags = data.get("hashtags")
     tags = raw_tags if isinstance(raw_tags, list) else re.split(r"[,;\n]+", str(raw_tags or ""))
     hashtags = raw_hashtags if isinstance(raw_hashtags, list) else re.split(r"[,;\n]+", str(raw_hashtags or ""))
+    # Small models sometimes return a whole sentence as one hashtag or mix
+    # scripts; force both into short, valid, on-topic tags.
+    tags = [_clean_tag(t) for t in tags if _clean_tag(t)]
+    if lang == "en":
+        tags = [t for t in tags if not _has_cyrillic(t)]
+    hashtags = build_hashtags(hashtags, lang=lang, limit=5)
     out = {"description": desc, "tags": tags, "hashtags": hashtags}
     if lang == "en":
         yt_title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip().strip('"«»')
@@ -321,8 +378,10 @@ def generate_for_clip(text: str, title: str, cfg: dict | None = None,
         result = _heuristic(text, title, project_title, cfg)
 
     tags = _dedupe(_base_tags(cfg) + list(result.get("tags") or []))[:30]
-    hashtags = list(result.get("hashtags") or [])
-    description = _append_hashtags(str(result.get("description") or ""), hashtags)
+    if _lang(cfg) == "en":
+        tags = [t for t in tags if not _has_cyrillic(t)]
+    hashtags = build_hashtags(result.get("hashtags") or [], lang=_lang(cfg), limit=5)
+    description = _append_hashtags(str(result.get("description") or ""), hashtags, _lang(cfg))
     out = {"description": description[:4900], "tags": tags, "language": _lang(cfg)}
     title_en = str(result.get("title") or "").strip()
     if title_en:

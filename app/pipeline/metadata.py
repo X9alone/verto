@@ -45,6 +45,9 @@ _STOP = {
     "интересное", "интересные", "интересно", "пишутся", "пишется",
     "называется", "получается", "нравится", "хочется",
     # english
+    "be", "is", "of", "to", "in", "on", "at", "by", "as", "or", "if",
+    "we", "he", "she", "it", "my", "me", "us", "do", "did", "does",
+    "been", "being",
     "the", "and", "for", "that", "this", "with", "you", "your", "are", "was",
     "were", "have", "has", "had", "not", "but", "from", "they", "them", "their",
     "there", "here", "what", "when", "where", "which", "who", "will", "would",
@@ -87,7 +90,8 @@ def _shorten(text: str, limit: int) -> str:
     return (cut[:space] if space > 0 else cut).rstrip(" ,—-") + "…"
 
 
-def _keywords(text: str, limit: int = 12, latin_only: bool = False) -> list[str]:
+def _keywords(text: str, limit: int = 12, latin_only: bool = False,
+              min_count: int = 1) -> list[str]:
     words: dict[str, int] = {}
     for raw in _WORD_RE.findall((text or "").lower()):
         word = raw.strip("-_")
@@ -96,8 +100,8 @@ def _keywords(text: str, limit: int = 12, latin_only: bool = False) -> list[str]
         if latin_only and not re.fullmatch(r"[a-z0-9\-]+", word):
             continue
         words[word] = words.get(word, 0) + 1
-    ranked = sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))
-    return [w for w, _ in ranked[:limit]]
+    ranked = sorted(words.items(), key=lambda kv: -kv[1])
+    return [w for w, count in ranked if count >= min_count][:limit]
 
 
 def _clean_tag(value: str) -> str:
@@ -180,9 +184,13 @@ def _phrases(text: str, limit: int = 5) -> list[str]:
     """Adjacent word pairs from a title: they carry the actual topic."""
     out: list[str] = []
     for segment in re.split(r"[,:;|/—–()\[\]!?]+", text or ""):
-        words = [_w for _w in _WORD_RE.findall(segment) if len(_w) >= 3]
+        # Keep short prepositions here so a pair never jumps across them
+        # ("победа в новом" must not become #ПобедаНовом).
+        words = re.findall(r"[A-Za-zА-Яа-яЁё0-9-]+", segment)
         for first, second in zip(words, words[1:]):
-            if first.lower() in _STOP or second.lower() in _STOP:
+            if (len(first) < 2 or len(second) < 2
+                    or first.isdigit() or second.isdigit()
+                    or first.lower() in _STOP or second.lower() in _STOP):
                 continue
             pair = f"{first} {second}"
             if pair not in out:
@@ -220,7 +228,7 @@ def _clip_hashtags(text: str, title: str, project_title: str, lang: str) -> list
     candidates.extend(_phrases(title, 3))
     candidates.extend(_keywords(project_title, 3, latin_only=latin_only))
     candidates.extend(_keywords(title, 4, latin_only=latin_only))
-    candidates.extend(_keywords(text, 8, latin_only=latin_only))
+    candidates.extend(_keywords(text, 8, latin_only=latin_only, min_count=2))
     return build_hashtags(candidates, lang=lang, limit=5)
 
 

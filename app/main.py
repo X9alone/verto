@@ -32,7 +32,7 @@ from .pipeline.utils import CREATE_NO_WINDOW, media_info
 init_env()
 db.init()
 
-BUILD = "2026-12-07-tags-14"
+BUILD = "2026-12-07-tags-15"
 
 app = FastAPI(title="Verto", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

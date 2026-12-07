@@ -17,6 +17,9 @@ MAX_TAG_LEN = 30
 
 # Function words: never part of a hashtag.
 STOP = {
+    "be", "is", "of", "to", "in", "on", "at", "by", "as", "or", "if",
+    "we", "he", "she", "it", "my", "me", "us", "do", "did", "does",
+    "been", "being",
     "the", "and", "for", "that", "this", "with", "you", "your", "are", "was",
     "were", "have", "has", "had", "not", "but", "from", "they", "them", "their",
     "there", "here", "what", "when", "where", "which", "who", "will", "would",
@@ -217,6 +220,7 @@ def build_hashtags(candidates, lang: str = "ru", limit: int = 6,
         extra = [extra]
     out: list[str] = []
     seen: set[str] = set()
+    cyr_stems: set[str] = set()
     for candidate in list(candidates or []) + list(extra or []):
         for part in _expand_candidate(str(candidate), lang):
             tag = make_tag(part, lang)
@@ -225,6 +229,16 @@ def build_hashtags(candidates, lang: str = "ru", limit: int = 6,
             key = tag.lower()
             if key in seen:
                 continue
+            # Drop a tag that is already part of a longer one
+            # ("unlovable" inside "FeelUnlovable").
+            if len(key) >= 4 and any(key[1:] in old[1:] for old in seen):
+                continue
+            # Russian words inflect ("котики"/"котиками"): merge close forms.
+            if _is_cyrillic(key):
+                stem = key[:5]
+                if stem in cyr_stems:
+                    continue
+                cyr_stems.add(stem)
             seen.add(key)
             out.append(tag)
             if len(out) >= max(1, limit):
